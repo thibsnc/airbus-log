@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Suivi énergie Shark 6</title>
-<meta name="theme-color" content="#0B0F14">
+<meta name="theme-color" content="#04060A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -387,6 +387,49 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
 .btn.danger.armed{background:var(--danger);border-color:var(--danger);color:#fff}
 .btn[hidden]{display:none}
 @media (max-width:360px){.pair{grid-template-columns:1fr}}
+
+/* ===== Néon theme (look 5): black, cyan-green glow ===== */
+:root{--bg:#04060A;--panel:#080C11;--line:rgba(255,255,255,.09);--ink:#E8FFF6;--muted:#6E808A;--elec:#22D3EE;--fuel:#FBBF24;--btn:#16C7A8;--neon:linear-gradient(90deg,#22D3EE,#4ADE80)}
+body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba(34,211,238,.20),transparent 70%),radial-gradient(60% 34% at -12% 28%,rgba(74,222,128,.13),transparent 70%)}
+.model{background:var(--neon);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.42em}
+.phev{border-color:rgba(34,211,238,.25);color:#9FEBDA}
+.gear{background:rgba(4,6,10,.6);border-color:rgba(34,211,238,.38);color:#22D3EE;box-shadow:0 0 14px rgba(34,211,238,.22)}
+.tabs{background:rgba(255,255,255,.02);border-color:rgba(255,255,255,.10)}
+.tabs button{color:var(--muted)}
+.tabs button[aria-selected="true"]{background:linear-gradient(90deg,rgba(34,211,238,.22),rgba(74,222,128,.22));color:#fff;box-shadow:inset 0 0 0 1px rgba(74,222,128,.5)}
+.tabs .pill{background:rgba(74,222,128,.18);color:#7CF0C0}
+.card{background:rgba(255,255,255,.025);border-color:rgba(255,255,255,.08);border-radius:24px}
+.ring-wrap svg{filter:drop-shadow(0 0 10px rgba(34,211,238,.35)) drop-shadow(0 0 22px rgba(74,222,128,.18))}
+.big{background:linear-gradient(180deg,#fff,#7CF0C0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{color:var(--muted)}
+.win-lab{color:var(--muted)}
+.seg-ctl{background:rgba(255,255,255,.02);border-color:rgba(255,255,255,.10)}
+.seg-ctl button[aria-checked="true"]{background:linear-gradient(90deg,rgba(34,211,238,.25),rgba(74,222,128,.25));color:#fff}
+.tile{background:rgba(255,255,255,.03);border-color:transparent;border-radius:20px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 38%,transparent),0 0 24px color-mix(in srgb,var(--c) 11%,transparent)}
+.tile::before{display:none}
+.amt{color:#fff}
+.acc{background:rgba(255,255,255,.025);border-color:rgba(255,255,255,.08);border-radius:22px}
+.entry,.subt,.cst,.fold,.hrow,.hist-sum div,.ch-fix,.ytot{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.08)}
+.subt{border-left:3px solid var(--c)}
+.mbar,.year{background:rgba(255,255,255,.05)}
+.year{border-color:rgba(255,255,255,.10)}
+.fab{background:var(--neon);color:#04140A;box-shadow:0 0 30px rgba(74,222,128,.45),0 10px 30px rgba(0,0,0,.5);letter-spacing:.08em}
+.fab:hover{background:var(--neon);filter:brightness(1.06)}
+.btn{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12)}
+.btn.primary{background:var(--neon);border-color:transparent;color:#04140A;box-shadow:0 0 18px rgba(74,222,128,.28)}
+.btn.danger{background:transparent;border-color:rgba(255,99,99,.35)}
+.sheet{background:#070A0F;border-color:rgba(34,211,238,.22);box-shadow:0 -12px 40px rgba(34,211,238,.10)}
+.tp,.check,.chips button,.vopt,.seg2,.more,.pbtn{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.10)}
+.tp[aria-checked="true"]{background:color-mix(in srgb,var(--tc) 16%,#05080C);box-shadow:0 0 18px color-mix(in srgb,var(--tc) 22%,transparent)}
+.chips button[aria-checked="true"]{border-color:#4ADE80;background:rgba(74,222,128,.12);box-shadow:0 0 14px rgba(74,222,128,.2)}
+.field input,.imp textarea{background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.12)}
+.photo{background:rgba(255,255,255,.03);border-color:rgba(34,211,238,.35)}
+.sqbtn{background:rgba(255,255,255,.04);border-color:rgba(34,211,238,.35);color:#22D3EE}
+.status{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.10)}
+.vprev{background:rgba(255,255,255,.02);border-color:rgba(255,255,255,.08)}
+.vopt[aria-checked="true"]{box-shadow:0 0 16px rgba(74,222,128,.22)}
+.seg2 button[aria-checked="true"]{background:linear-gradient(90deg,rgba(34,211,238,.25),rgba(74,222,128,.25));color:#fff}
+.linkbtn{color:#22D3EE}
 </style>
 </head>
 <body>
@@ -1022,7 +1065,7 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
       return '<div class="vz" style="width:330px;max-width:100%;height:170px"><svg viewBox="0 0 330 170" width="330" height="170" style="max-width:100%" aria-hidden="true"><circle cx="40" cy="96" r="30" fill="#0F151C" stroke="#3A4856" stroke-width="2"/><g transform="translate(28,82)" stroke="#E9EEF3" stroke-width="2.4" stroke-linecap="round" fill="none"><path d="M6 0v7M18 0v7M2 7h20v6a10 10 0 0 1-20 0z"/><path d="M12 23v6"/></g>'+dots+
         '<path d="M182,122 L182,92 L206,92 L224,66 L268,66 L278,92 L318,92 L318,122 Z" fill="#141B23" stroke="#5A6878" stroke-width="2.4" stroke-linejoin="round"/><path d="M212,90 L226,71 L245,71 L245,90 Z M250,71 L264,71 L272,90 L250,90 Z" fill="#1F2B38"/><rect x="196" y="100" width="110" height="10" rx="5" fill="#1C2530"/><rect x="196" y="100" width="'+(110*p).toFixed(1)+'" height="10" rx="5" fill="#4ADE80"/><circle cx="210" cy="124" r="14" fill="#0B0F14" stroke="#5A6878" stroke-width="2.4"/><circle cx="292" cy="124" r="14" fill="#0B0F14" stroke="#5A6878" stroke-width="2.4"/><path d="M248,40 l-8,12 h6 l-2,10 l9,-13 h-6 l2,-9z" fill="#4ADE80"/></svg></div><div class="v6t"><b>'+t+'</b><span>'+(full?'Batterie pleine':'Énergie de la borne vers la batterie')+'</span></div>';}
     var C=2*Math.PI*92,Lr=C*p;a=(-90+360*p)*Math.PI/180;var x=110+92*Math.cos(a),y1=110+92*Math.sin(a);
-    return '<div class="vz" style="width:250px;height:250px"><svg viewBox="0 0 220 220" width="250" height="250" aria-hidden="true"><defs><linearGradient id="vzg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6EE7A0"/><stop offset="1" stop-color="#15A157"/></linearGradient><filter id="vzgl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter></defs>'+
+    return '<div class="vz" style="width:250px;height:250px"><svg viewBox="0 0 220 220" width="250" height="250" aria-hidden="true"><defs><linearGradient id="vzg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#4ADE80"/></linearGradient><filter id="vzgl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter></defs>'+
       '<circle cx="110" cy="110" r="92" fill="none" stroke="#1C2530" stroke-width="14"/>'+(p>0.005?'<circle cx="110" cy="110" r="92" fill="none" stroke="url(#vzg1)" stroke-width="14" stroke-linecap="round" stroke-dasharray="'+Lr.toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 110 110)"/>':'')+
       (full?'':'<circle class="tip" cx="'+x.toFixed(1)+'" cy="'+y1.toFixed(1)+'" r="11" fill="#6EE7A0" filter="url(#vzgl)"/><circle cx="'+x.toFixed(1)+'" cy="'+y1.toFixed(1)+'" r="4.5" fill="#fff"/>')+
       '<line x1="190" y1="110" x2="214" y2="110" stroke="#E9EEF3" stroke-width="2" opacity=".8"/></svg>'+vizCenter(t,full)+'</div>';
