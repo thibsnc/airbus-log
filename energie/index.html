@@ -1,0 +1,1660 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Suivi énergie Shark 6</title>
+<meta name="theme-color" content="#0B0F14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Énergie">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>
+/* Outside Claude (installed web app): a small local store with the same calls as Claude's database, kept on the phone. */
+(function(){
+  if(window.claude)return;
+  window.STANDALONE=true;
+  var KEY='energie-db-v1',data={},subs={},dsubs={};
+  try{data=JSON.parse(localStorage.getItem(KEY))||{};}catch(e){data={};}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){}}
+  var meta={fromCache:false,hasPendingWrites:false};
+  function docSnap(col,id){var d=(data[col]||{})[id];return {id:id,exists:!!d,data:function(){return d;},metadata:meta};}
+  function colSnap(col){var m=data[col]||{},docs=Object.keys(m).map(function(id){return docSnap(col,id);});return {docs:docs,size:docs.length,empty:!docs.length,metadata:meta,docChanges:function(){return [];}};}
+  function emit(col,path){setTimeout(function(){(subs[col]||[]).forEach(function(f){try{f(colSnap(col));}catch(e){}});var i=path.lastIndexOf('/');(dsubs[path]||[]).forEach(function(f){try{f(docSnap(col,path.slice(i+1)));}catch(e){}});},0);}
+  function docRef(path){
+    var i=path.lastIndexOf('/'),col=path.slice(0,i),id=path.slice(i+1);
+    return {id:id,path:path,
+      get:function(){return Promise.resolve(docSnap(col,id));},
+      set:function(v){(data[col]=data[col]||{})[id]=JSON.parse(JSON.stringify(v));save();emit(col,path);return Promise.resolve();},
+      update:function(v){var cur=(data[col]||{})[id];if(!cur)return Promise.reject({code:'invalid_argument'});Object.assign(cur,JSON.parse(JSON.stringify(v)));save();emit(col,path);return Promise.resolve();},
+      delete:function(){if(data[col])delete data[col][id];save();emit(col,path);return Promise.resolve();},
+      onSnapshot:function(f){(dsubs[path]=dsubs[path]||[]).push(f);setTimeout(function(){f(docSnap(col,id));},0);return function(){};}};
+  }
+  var db={doc:docRef,collection:function(col){return {path:col,
+    doc:function(id){return docRef(col+'/'+(id||('l'+Date.now().toString(36)+Math.random().toString(36).slice(2,8))));},
+    onSnapshot:function(f){(subs[col]=subs[col]||[]).push(f);setTimeout(function(){f(colSnap(col));},0);return function(){};}};}};
+  window.claude={use:function(n){return Promise.resolve(n==='db'?db:null);}};
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Saira:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: one column like an in-car screen. Energy ring on top, month bars below, bottom sheet to add a fill-up. Single dark theme by choice. */
+  --bg:#0B0F14;
+  --panel:#131A22;
+  --line:#25303B;
+  --ink:#E9EEF3;
+  --muted:#8C99A7;
+  --elec:#1793D6;
+  --fuel:#D9730E;
+  --btn:#127AB5;
+  --danger:#E5484D;
+  --display:"Saira", "Barlow", system-ui, sans-serif;
+  --body:"Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);
+  background-image:radial-gradient(130% 55% at 50% -12%, #123049 0%, rgba(11,15,20,0) 62%);
+  background-repeat:no-repeat;
+  color:var(--ink);
+  font-family:var(--body);
+  font-size:16px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+body.lock{overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+
+.app{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(116px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:18px}
+
+/* Header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.model{font-family:var(--display);font-weight:700;letter-spacing:.34em;font-size:16px;line-height:1.2}
+.sub{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin-top:4px}
+.phev{border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
+.year{display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+.year button{width:34px;height:34px;border-radius:50%;border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+.year button:hover:not(:disabled){background:#1C2631}
+.year button:disabled{opacity:.3;cursor:default}
+.year svg{width:16px;height:16px}
+#yearLabel{font-family:var(--display);font-weight:600;font-size:16px;min-width:50px;text-align:center;font-variant-numeric:tabular-nums}
+
+.status{border-radius:12px;padding:10px 14px;font-size:14px;background:#15202B;border:1px solid var(--line);color:var(--muted)}
+.status.warn{border-color:#5A4320;background:#1E1910;color:#F1C98C}
+.status[hidden]{display:none}
+
+/* Hero card */
+.card{background:linear-gradient(180deg,#161F29 0%,var(--panel) 100%);border:1px solid var(--line);border-radius:20px;padding:18px}
+.hero{display:grid;gap:16px}
+.ring-wrap{position:relative;width:212px;height:212px;margin:2px auto 0}
+.ring-wrap svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2px}
+.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.big{font-family:var(--display);font-weight:600;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cur{font-size:13px;color:var(--muted);font-weight:500;letter-spacing:.1em}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{position:relative;border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 16px;background:#0F151C;display:grid;gap:2px;min-width:0}
+.tile::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--c)}
+.tile-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.tile-head svg{width:16px;height:16px;color:var(--c);flex:none}
+.tile-head .lab{display:flex;align-items:center;gap:6px;letter-spacing:.1em;min-width:0}
+.share{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.amt{font-family:var(--display);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:4px;white-space:nowrap}
+.amt small{font-size:12px;color:var(--muted);font-weight:500;margin-left:3px}
+.det{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.det b{color:var(--ink);font-weight:600;font-size:15px}
+.win{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.win-lab{font-size:13px;color:var(--muted)}
+.seg-ctl{display:flex;background:#0D1319;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg-ctl button{border:0;background:transparent;border-radius:999px;padding:6px 12px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg-ctl button[aria-checked="true"]{background:#223040;color:var(--ink)}
+.ytot{margin-top:8px;display:grid;gap:12px;padding:16px;background:#0F151C}
+.acc{background:var(--panel);border:1px solid var(--line);border-radius:20px}
+.acc h2{margin:0;font:inherit;letter-spacing:normal;text-transform:none}
+.acc-head{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:16px 16px 16px 18px;cursor:pointer;border-radius:20px}
+.acc-head:focus-visible{outline:2px solid #7CC8F2;outline-offset:-2px}
+.acc-head .t{flex:1;font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform:uppercase;font-weight:600}
+.acc-head .c{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.acc-head[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.acc-body{padding:0 14px 16px;display:grid;gap:8px}
+.acc-body[hidden]{display:none}
+.recent{display:grid;gap:8px}
+.more{border:1px solid var(--line);background:transparent;border-radius:12px;padding:11px;font-weight:600;font-size:15px;color:var(--ink);cursor:pointer}
+.more[hidden]{display:none}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#0D1319;border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+.tabs button{border:0;background:transparent;border-radius:999px;padding:11px 0;font-weight:600;font-size:15px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:#223040;color:var(--ink)}
+.tabs svg{width:18px;height:18px;flex:none}
+.tabs .pill{font-size:12px;background:color-mix(in srgb,var(--elec) 25%,transparent);color:#9BD3F3;border-radius:999px;padding:1px 8px;font-variant-numeric:tabular-nums}
+.tabs .pill[hidden]{display:none}
+.view{display:flex;flex-direction:column;gap:18px}
+.view[hidden]{display:none}
+#viewCh{display:block}
+#viewCh[hidden]{display:none}
+.ch{display:grid;gap:14px}
+.ch[hidden]{display:none}
+.ch-top{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center}
+.ch-ring{position:relative;width:190px;height:190px;margin:2px auto 0}
+.ch-ring svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.ch-ring.small{width:96px;height:96px;margin:0}
+.ch-big{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.field input[type="range"]{padding:0;border:0;background:transparent;box-shadow:none;height:30px;accent-color:var(--elec)}
+.field input[type="time"]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-height:50px;text-align:left}
+.field input[type="time"]::-webkit-date-and-time-value{text-align:left}
+.ch .field input:focus{border-color:var(--elec);box-shadow:0 0 0 3px color-mix(in srgb,var(--elec) 30%,transparent)}
+.flabel{font-size:13px;color:var(--muted);font-weight:500}
+.chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.chips button{border:1.5px solid var(--line);background:#0D1319;border-radius:12px;padding:11px 0;font-weight:600;font-size:16px;cursor:pointer;font-variant-numeric:tabular-nums}
+.chips button small{font-weight:500;color:var(--muted);font-size:12px;margin-left:3px}
+.chips button[aria-checked="true"]{border-color:var(--elec);background:color-mix(in srgb,var(--elec) 16%,#0D1319)}
+.ch-note{font-size:13px;color:var(--muted);margin:0}
+.ch-note:empty{display:none}
+.picker{gap:12px}
+.wheel-wrap{position:relative;height:220px}
+.wheel{position:relative;height:220px;overflow-y:scroll;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:88px 0;box-sizing:border-box;-webkit-mask-image:linear-gradient(transparent,#000 32%,#000 68%,transparent);mask-image:linear-gradient(transparent,#000 32%,#000 68%,transparent);outline:none}
+.wheel::-webkit-scrollbar{display:none}
+.wheel div{height:44px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;font-family:var(--display);font-size:21px;color:var(--muted);font-variant-numeric:tabular-nums;cursor:pointer}
+.wheel div.on{color:var(--ink);font-size:26px;font-weight:600}
+.wheel-band{position:absolute;left:0;right:0;top:88px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--elec) 14%,#0D1319);border:1px solid color-mix(in srgb,var(--elec) 40%,var(--line));pointer-events:none}
+.ch-preview{margin:0;font-size:15px;font-variant-numeric:tabular-nums}
+.ch-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cst{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#0F151C;display:grid;gap:1px;min-width:0}
+.cst.wide{grid-column:1 / -1}
+.cst b{font-family:var(--display);font-weight:600;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cst span:last-child{font-size:13px;color:var(--muted)}
+.ch-meta{margin:0;color:var(--muted);font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.ch-fix{display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px;background:#0F151C}
+.ch-fix[hidden]{display:none}
+.fold{border:1px solid var(--line);border-radius:14px;background:#0F151C}
+.fold-head{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer;border-radius:14px}
+.fold-head:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.fold-head .t{flex:1;font-size:14px;color:var(--muted);font-weight:500}
+.fold-head .c{font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fold-head[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.fold-body{padding:2px 12px 14px;display:grid;gap:14px}
+.fold-body[hidden]{display:none}
+.fold-body .ch-meta{text-align:left}
+.gear{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:none}
+.gear svg{width:20px;height:20px}
+.gear[hidden]{display:none}
+.hbtns{display:flex;gap:8px}
+.hist{max-height:88%}
+.hist-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.linkbtn{border:0;background:transparent;color:#7CC8F2;font-weight:600;font-size:15px;padding:6px 2px;cursor:pointer}
+.hist-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hist-sum div{border:1px solid var(--line);border-radius:12px;padding:9px 10px;background:#0F151C;display:grid;gap:1px;min-width:0}
+.hist-sum b{font-family:var(--display);font-weight:600;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hist-sum span{font-size:12px;color:var(--muted)}
+.hist-list{display:grid;gap:8px;overflow:auto;max-height:46vh;padding-right:2px}
+.hrow{border:1px solid var(--line);border-radius:14px;background:#0F151C}
+.hmain{all:unset;box-sizing:border-box;width:100%;display:grid;gap:7px;padding:11px 12px;cursor:pointer;border-radius:14px}
+.hmain:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.hl1{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hl1 b{font-size:15px;font-weight:600}
+.hl1 em{font-style:normal;font-family:var(--display);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hbar{height:6px;border-radius:3px;background:#1C2530;position:relative;overflow:hidden}
+.hbar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.hl2{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hdel{padding:0 12px 12px}
+.hdel[hidden]{display:none}
+.hdel .btn{width:100%}
+.hnone{margin:0;color:var(--muted);font-size:14px;text-align:center;padding:12px 0}
+.gear:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.viz{display:flex;flex-direction:column;align-items:center}
+.vz{position:relative;margin:4px auto 0;display:flex;justify-content:center}
+.vz-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.vz-c svg{width:22px;height:22px;color:#4ADE80}
+.vz-c b{font-family:var(--display);font-weight:700;font-size:46px;line-height:1;font-variant-numeric:tabular-nums}
+.vz-c span{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.v2{display:flex;align-items:center;justify-content:center;margin:14px 0 6px}
+.bat{position:relative;width:272px;height:124px;border:3px solid #3A4856;border-radius:24px;padding:7px;box-sizing:border-box}
+.bat .fill{height:100%;border-radius:16px;background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.13) 0 10px,transparent 10px 20px),linear-gradient(90deg,#15A157,#4ADE80);background-size:28.28px 28.28px,100% 100%;animation:stripes 1.1s linear infinite}
+.bat b{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--display);font-size:46px;font-weight:700;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.55);font-variant-numeric:tabular-nums}
+.bat .res{position:absolute;top:10px;bottom:10px;left:calc(7px + (100% - 14px)*.25);border-left:2px dashed rgba(233,238,243,.6)}
+.nub{width:12px;height:48px;background:#3A4856;border-radius:0 7px 7px 0}
+.v2cap{display:flex;justify-content:space-between;width:284px;max-width:100%;margin:0 auto 4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.v3{display:flex;align-items:center;justify-content:center;gap:26px;margin:8px 0 4px}
+.vbat{display:flex;flex-direction:column;align-items:center}
+.vbat .cap{width:44px;height:12px;background:#3A4856;border-radius:6px 6px 0 0}
+.vbat .body{width:124px;height:206px;border:3px solid #3A4856;border-radius:22px;overflow:hidden;position:relative;box-sizing:border-box}
+.vbat svg{position:absolute;inset:0;width:100%;height:100%}
+.wv{animation:wave 1.6s linear infinite}
+.v3t{display:grid;gap:6px}
+.v3t b{font-family:var(--display);font-weight:700;font-size:50px;line-height:1;font-variant-numeric:tabular-nums}
+.v3t span{font-size:14px;color:var(--muted)}
+.v3t em{font-style:normal;color:var(--ink);font-weight:600}
+.v6t{text-align:center;margin-top:2px}
+.v6t b{font-family:var(--display);font-weight:700;font-size:46px;line-height:1;display:block;font-variant-numeric:tabular-nums}
+.v6t span{font-size:13px;color:var(--muted)}
+.tip{animation:pulse 1.6s ease-in-out infinite}
+.cur{animation:blink 1s ease-in-out infinite}
+.fd{animation:flow 1.2s linear infinite}
+.done .bat .fill,.done .wv,.done .tip,.done .cur,.done .fd{animation:none}
+@keyframes stripes{from{background-position:0 0,0 0}to{background-position:28.28px 0,0 0}}
+@keyframes wave{to{transform:translateX(-30px)}}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:.9}}
+@keyframes blink{0%,100%{stroke:#1F4A33}50%{stroke:#4ADE80}}
+@keyframes flow{0%{fill:#2A3642}30%{fill:#4ADE80}60%,100%{fill:#2A3642}}
+@media (prefers-reduced-motion:reduce){.bat .fill,.wv,.tip,.cur,.fd{animation:none}}
+.vprev{height:176px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.vprev-in{transform:scale(.6);transform-origin:center}
+.vlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.vopt{display:grid;justify-items:center;gap:6px;border:1.5px solid var(--line);background:#0D1319;border-radius:14px;padding:12px 4px 10px;cursor:pointer;color:var(--ink)}
+.vopt svg{width:28px;height:28px}
+.vopt b{font-size:13px;font-weight:600;text-align:center;line-height:1.2}
+.vopt[aria-checked="true"]{border-color:#4ADE80;background:color-mix(in srgb,#4ADE80 12%,#0D1319)}
+.vopt[aria-checked="true"] svg{color:#4ADE80}
+.set-sec{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px}
+.set-sec[hidden]{display:none}
+.set-note{margin:0;font-size:13px;color:var(--muted)}
+.set-note:empty{display:none}
+.imp{display:grid;gap:8px}
+.imp[hidden]{display:none}
+.imp label{font-size:13px;color:var(--muted)}
+.imp textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:#0A0F14;border:1px solid var(--line);border-radius:12px;padding:10px;width:100%;resize:vertical}
+.ch-fix label{font-size:13px;color:var(--muted)}
+.ch-fix input[type="range"]{width:100%;accent-color:var(--elec);height:30px}
+.ytot-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.ytot-amt{font-family:var(--display);font-weight:600;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ytot-split{display:grid;gap:8px}
+.yline{display:grid;grid-template-columns:10px 1fr auto auto;gap:10px;align-items:center;font-size:14px}
+.yline i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.yline b{font-family:var(--display);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.yq{color:var(--muted);font-variant-numeric:tabular-nums;min-width:74px;text-align:right;white-space:nowrap}
+.meta{text-align:center;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.empty-note{text-align:center;color:var(--ink);font-size:15px;margin:0}
+
+/* Months */
+.sec-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 2px 4px}
+h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform:uppercase;font-weight:600;margin:0}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c)}
+.months{list-style:none;margin:0;padding:0}
+.month + .month{border-top:1px solid var(--line)}
+.mrow{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:48px minmax(0,1fr) auto 14px;grid-template-rows:auto auto;column-gap:12px;row-gap:3px;align-items:center;padding:11px 2px;cursor:pointer;border-radius:10px}
+.mrow:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.mname{font-weight:600;font-size:15px}
+.month.empty .mname,.month.empty .mtot{color:var(--muted)}
+.mbar{height:10px;background:#1A222C;border-radius:4px;overflow:hidden;display:flex}
+.mfill{display:flex;gap:2px;height:100%;min-width:4px}
+.seg{display:block;height:100%;flex-basis:0;min-width:3px;background:var(--c);border-radius:4px}
+.mtot{font-family:var(--display);font-weight:600;font-size:15px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:84px}
+.mtot small{font-family:var(--body);font-size:11px;color:var(--muted);font-weight:500;margin-left:2px}
+.chev{width:14px;height:14px;color:var(--muted);transition:transform .15s}
+.mrow[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.msub{grid-column:2 / 4;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mdetail{padding:2px 0 14px;display:grid;gap:8px}
+.subtots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.subt{border:1px solid var(--line);border-radius:12px;padding:9px 12px;display:grid;gap:1px;min-width:0;background:#0F151C;border-left:3px solid var(--c)}
+.subt b{font-family:var(--display);font-weight:600;font-variant-numeric:tabular-nums;font-size:16px}
+.subt span:last-child{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.entry{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:#0F151C;border:1px solid var(--line);cursor:pointer}
+.entry:hover{border-color:#36444F}
+.entry:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.dot{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.einfo{display:grid;min-width:0}
+.einfo b{font-weight:600;font-size:15px}
+.einfo span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.etot{font-family:var(--display);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.none{margin:0;color:var(--muted);font-size:14px;padding:4px 2px}
+
+/* Add button */
+.fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));z-index:5;display:flex;align-items:center;gap:10px;padding:14px 28px 14px 22px;border-radius:999px;border:0;background:var(--btn);color:#fff;font-weight:600;font-size:16px;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 12px 30px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.1);cursor:pointer}
+.fab:hover{background:#1586C6}
+.fab svg{width:20px;height:20px}
+.fab[hidden]{display:none}
+
+/* Sheet */
+.backdrop{position:fixed;inset:0;z-index:10;background:rgba(3,6,10,.66);display:flex;align-items:flex-end;justify-content:center}
+.backdrop[hidden]{display:none}
+.sheet{--c:var(--elec);width:100%;max-width:560px;max-height:94%;overflow:auto;background:#111820;border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:10px 18px calc(22px + env(safe-area-inset-bottom));display:grid;gap:14px;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(28px);opacity:.5}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.sheet{animation:none}.chev{transition:none}}
+.grab{width:40px;height:4px;border-radius:2px;background:#33404D;margin:0 auto 2px}
+.sheet h3{font-family:var(--display);font-weight:600;font-size:20px;margin:0;letter-spacing:.02em}
+.typepick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tp{all:unset;box-sizing:border-box;border:1.5px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:4px;cursor:pointer;background:#0D1319}
+.tp svg{width:26px;height:26px;color:var(--tc);margin-bottom:4px}
+.tp b{font-size:16px;font-weight:600}
+.tp span{font-size:13px;color:var(--muted)}
+.tp[aria-checked="true"]{border-color:var(--tc);background:color-mix(in srgb,var(--tc) 15%,#0D1319)}
+.tp:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.field{display:grid;gap:6px;min-width:0}
+.field label{font-size:13px;color:var(--muted);font-weight:500}
+.field input{font:500 17px var(--body);color:var(--ink);background:#0A0F14;border:1px solid var(--line);border-radius:12px;padding:12px 14px;width:100%;min-width:0;font-variant-numeric:tabular-nums}
+.field input:focus{outline:none;border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field input[type="date"]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-height:50px;text-align:left}
+.field input[type="date"]::-webkit-date-and-time-value{text-align:left}
+.fuel-extra{display:grid;gap:12px}
+.fuel-extra[hidden],.field[hidden]{display:none}
+.check{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;background:#0D1319}
+.check input{position:absolute;opacity:0;width:1px;height:1px}
+.cbox{width:24px;height:24px;flex:none;border-radius:7px;border:2px solid #4A5866;display:grid;place-items:center;color:transparent}
+.cbox svg{width:16px;height:16px}
+.check input:checked + .cbox{background:var(--c);border-color:var(--c);color:#fff}
+.check:has(input:checked){border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,#0D1319)}
+.check input:focus-visible + .cbox{outline:2px solid #7CC8F2;outline-offset:2px}
+.ctext{display:grid}
+.ctext b{font-size:16px;font-weight:600}
+.ctext span{font-size:13px;color:var(--muted)}
+.tile.wide{grid-column:1 / -1}
+.full-tag{color:var(--ink)}
+.hint{font-size:13px;color:var(--muted);margin:-4px 0 0}
+.err{color:#FF9A9C;font-size:14px;margin:0}
+.err:empty{display:none}
+.photo{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px dashed #3A4856;border-radius:14px;padding:13px;font-weight:600;font-size:16px;cursor:pointer;color:var(--ink);background:#0D1319}
+.photo svg{width:20px;height:20px;flex:none}
+.photo[hidden]{display:none}
+.photo[aria-busy="true"]{opacity:.7;cursor:progress;border-style:solid}
+.photo:focus-within{outline:2px solid #7CC8F2;outline-offset:2px}
+.photo input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.photo-msg{font-size:13px;color:var(--muted);margin:-6px 0 0}
+.photo-msg:empty{display:none}
+#chPhotoMsg{margin:12px 0 0;text-align:center}
+.go-row{display:flex;gap:10px}
+.go-row .btn{flex:1 1 auto}
+.sqbtn{position:relative;flex:0 0 56px;display:grid;place-items:center;min-height:52px;border:1px solid var(--line);background:#17202A;border-radius:14px;color:var(--ink);cursor:pointer}
+.sqbtn svg{width:22px;height:22px}
+.sqbtn input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.sqbtn[hidden]{display:none}
+.sqbtn[aria-busy="true"]{opacity:.55;cursor:progress}
+.sqbtn:focus-within{outline:2px solid #7CC8F2;outline-offset:2px}
+.actions .sqbtn{min-width:56px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
+.btn{flex:1 1 0;min-width:110px;border-radius:14px;padding:14px 16px;font-weight:600;font-size:16px;cursor:pointer;border:1px solid var(--line);background:#17202A}
+.btn.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+.btn.primary:disabled{opacity:.6;cursor:progress}
+.btn.danger{flex-basis:100%;background:transparent;border-color:#5B2A2C;color:#FF9A9C}
+.btn.danger.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn[hidden]{display:none}
+@media (max-width:360px){.pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div>
+      <div class="model">SHARK&nbsp;6</div>
+      <div class="sub"><span class="phev">Hybride rechargeable</span></div>
+    </div>
+    <div class="hbtns"><button type="button" class="gear" id="histBtn" aria-label="Historique des charges" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 8v4.2l2.8 1.8"/></svg></button><button type="button" class="gear" id="vizBtn" aria-label="Réglages" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button></div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Écrans">
+    <button type="button" role="tab" id="tabDep" aria-selected="true" aria-controls="viewDep">Dépenses</button>
+    <button type="button" role="tab" id="tabCh" aria-selected="false" aria-controls="viewCh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>Charge<span class="pill" id="tabPct" hidden></span></button>
+  </div>
+
+  <div id="status" class="status" role="status" hidden></div>
+
+  <div class="view" id="viewDep" role="tabpanel" aria-labelledby="tabDep">
+  <section class="card hero" aria-labelledby="avgCap">
+    <div class="win">
+      <span class="win-lab">Moyenne sur</span>
+      <div class="seg-ctl" role="radiogroup" aria-label="Période de la moyenne">
+        <button type="button" role="radio" data-win="3" aria-checked="true">3 mois</button>
+        <button type="button" role="radio" data-win="6" aria-checked="false">6 mois</button>
+        <button type="button" role="radio" data-win="12" aria-checked="false">12 mois</button>
+      </div>
+    </div>
+    <div class="ring-wrap">
+      <div id="ring"></div>
+      <div class="ring-center">
+        <span class="eyebrow" id="avgCap">Moyenne / mois</span>
+        <span class="big" id="avgTotal">0</span>
+        <span class="cur">XPF / mois</span>
+      </div>
+    </div>
+    <div class="split">
+      <div class="tile" style="--c:var(--elec)">
+        <div class="tile-head">
+          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>Électrique</span>
+          <span class="share" id="elecShare">0 %</span>
+        </div>
+        <div class="amt" id="elecAmt">0<small>XPF/mois</small></div>
+        <div class="det"><b id="elecQty">0 kWh</b> / mois</div>
+        <div class="det" id="elecPrice">Prix moyen : —</div>
+      </div>
+      <div class="tile" style="--c:var(--fuel)">
+        <div class="tile-head">
+          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>Essence</span>
+          <span class="share" id="fuelShare">0 %</span>
+        </div>
+        <div class="amt" id="fuelAmt">0<small>XPF/mois</small></div>
+        <div class="det"><b id="fuelQty">0 L</b> / mois</div>
+        <div class="det" id="fuelPrice">Prix moyen : —</div>
+      </div>
+      <div class="tile wide" style="--c:#C9D3DD">
+        <div class="tile-head">
+          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M12 19h4.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H12"/></svg>Km par plein</span>
+          <span class="share" id="kmCount"></span>
+        </div>
+        <div class="amt" id="kmAvg">—</div>
+        <div class="det" id="kmDet"></div>
+      </div>
+    </div>
+    <p class="meta" id="meta"></p>
+  </section>
+
+  <section class="acc" aria-labelledby="rTitle">
+    <h2><button type="button" class="acc-head" id="rTitle" aria-expanded="true" aria-controls="recentBody"><span class="t">Derniers pleins</span><span class="c" id="recentCount"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>
+    <div class="acc-body" id="recentBody">
+      <div class="recent" id="recentList"></div>
+      <button type="button" class="more" id="moreBtn" hidden>Voir plus</button>
+    </div>
+  </section>
+
+  <section class="acc" aria-labelledby="mTitle">
+    <h2><button type="button" class="acc-head" id="mTitle" aria-expanded="false" aria-controls="monthsBody"><span class="t">Par mois</span><span class="c" id="monthsHint"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>
+    <div class="acc-body" id="monthsBody" hidden>
+    <div class="sec-head">
+      <div class="legend" aria-hidden="true">
+        <span><i style="--c:var(--elec)"></i>Électrique</span>
+        <span><i style="--c:var(--fuel)"></i>Essence</span>
+      </div>
+      <div class="year" role="group" aria-label="Année affichée">
+        <button type="button" id="prevYear" aria-label="Année précédente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <span id="yearLabel">2026</span>
+        <button type="button" id="nextYear" aria-label="Année suivante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+      </div>
+    </div>
+    <ul class="months" id="monthList"></ul>
+    <div class="card ytot" aria-labelledby="ytotCap">
+      <div class="ytot-head">
+        <span class="eyebrow" id="ytotCap">Total 2026</span>
+        <span class="ytot-amt" id="ytotAmt">0 XPF</span>
+      </div>
+      <div class="ytot-split">
+        <div class="yline" style="--c:var(--elec)"><i></i><span>Électrique</span><b id="yElec">0 XPF</b><span class="yq" id="yElecQ">0 kWh</span></div>
+        <div class="yline" style="--c:var(--fuel)"><i></i><span>Essence</span><b id="yFuel">0 XPF</b><span class="yq" id="yFuelQ">0 L</span></div>
+      </div>
+    </div>
+    </div>
+  </section>
+  </div>
+
+  <section class="card view" id="viewCh" role="tabpanel" aria-labelledby="tabCh" hidden>
+      <div class="ch" id="chSetup">
+        <div class="ch-top">
+          <div class="ch-ring small" id="chRingSetup"></div>
+          <div class="field">
+            <label for="chPct">Batterie au branchement</label>
+            <output class="ch-big" id="chPctOut" for="chPct">25 %</output>
+            <input type="range" id="chPct" min="25" max="100" step="1" value="25">
+          </div>
+        </div>
+        <div class="fold" id="foldSetup">
+          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldSetupBody"><span class="t">Puissance et heure</span><span class="c" id="foldSetupSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="fold-body" id="foldSetupBody" hidden>
+            <div class="field">
+              <span class="flabel" id="chPowerLab">Puissance de la borne</span>
+              <div class="chips" id="chPower" role="radiogroup" aria-labelledby="chPowerLab"><button type="button" role="radio" data-p="1.8" aria-checked="false">1,8<small>kW</small></button><button type="button" role="radio" data-p="3.6" aria-checked="false">3,6<small>kW</small></button><button type="button" role="radio" data-p="7" aria-checked="false">7<small>kW</small></button><button type="button" role="radio" data-p="11" aria-checked="false">11<small>kW</small></button><button type="button" role="radio" data-p="22" aria-checked="false">22<small>kW</small></button><button type="button" role="radio" data-p="40" aria-checked="false">40<small>kW</small></button></div>
+              <p class="ch-note" id="chPowerNote"></p>
+            </div>
+            <div class="field">
+              <label for="chStart">Branché à</label>
+              <input type="time" id="chStart">
+            </div>
+          </div>
+        </div>
+        <p class="ch-preview" id="chPreview"></p>
+        <div class="go-row">
+          <button type="button" class="btn primary" id="chGo">Démarrer la charge</button>
+          <label class="sqbtn" id="chPhotoBtn" hidden aria-label="Prendre en photo"><input type="file" id="chPhotoInput" accept="image/*"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg></label>
+        </div>
+      </div>
+      <div class="ch" id="chLive" hidden>
+        <div class="viz" id="chViz"></div>
+        <div class="ch-stats">
+          <div class="cst"><span class="eyebrow">Plein vers</span><b id="chFull">—</b><span id="chFullSub"></span></div>
+          <div class="cst"><span class="eyebrow">Ajouté</span><b id="chAdded">—</b><span id="chAddedSub"></span></div>
+          <div class="cst wide"><span class="eyebrow">Autonomie électrique</span><b id="chRange">—</b><span>au-dessus de 25 %</span></div>
+        </div>
+        <div class="fold" id="foldLive">
+          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldLiveBody"><span class="t">Puissance et heure</span><span class="c" id="foldLiveSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="fold-body" id="foldLiveBody" hidden>
+            <div class="field"><span class="flabel" id="chPowerLiveLab">Puissance de la borne</span><div class="chips" id="chPowerLive" role="radiogroup" aria-labelledby="chPowerLiveLab"><button type="button" role="radio" data-p="1.8" aria-checked="false">1,8<small>kW</small></button><button type="button" role="radio" data-p="3.6" aria-checked="false">3,6<small>kW</small></button><button type="button" role="radio" data-p="7" aria-checked="false">7<small>kW</small></button><button type="button" role="radio" data-p="11" aria-checked="false">11<small>kW</small></button><button type="button" role="radio" data-p="22" aria-checked="false">22<small>kW</small></button><button type="button" role="radio" data-p="40" aria-checked="false">40<small>kW</small></button></div></div>
+        <p class="ch-meta" id="chMeta"></p>
+          </div>
+        </div>
+        <div class="ch-fix" id="chFixBox" hidden>
+          <label for="chFixPct">Pourcentage affiché par la voiture</label>
+          <output class="ch-big" id="chFixOut" for="chFixPct">50 %</output>
+          <input type="range" id="chFixPct" min="25" max="100" step="1" value="50">
+          <button type="button" class="btn primary" id="chFixOk">Valider</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" id="chFix">Corriger %</button>
+          <button type="button" class="btn primary" id="chEnd">Terminer</button>
+          <label class="sqbtn" id="chPhotoBtn2" hidden aria-label="Prendre en photo"><input type="file" id="chPhotoInput2" accept="image/*"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg></label>
+        </div>
+      </div>
+      <p class="photo-msg" id="chPhotoMsg" role="status"></p>
+  </section>
+</main>
+
+<button type="button" class="fab" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter</button>
+
+<div class="backdrop" id="sheetWrap" hidden>
+  <form class="sheet" id="sheet" novalidate aria-labelledby="sheetTitle" role="dialog" aria-modal="true">
+    <div class="grab" aria-hidden="true"></div>
+    <h3 id="sheetTitle">Ajouter</h3>
+    <label class="photo" id="photoBtn" hidden>
+      <input type="file" id="photoInput" accept="image/*">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+      <span id="photoLabel">Remplir avec une photo</span>
+    </label>
+    <p class="photo-msg" id="photoMsg" role="status"></p>
+    <div class="typepick" role="radiogroup" aria-label="Type d'énergie">
+      <button type="button" class="tp" id="tpElec" role="radio" data-type="elec" style="--tc:var(--elec)" aria-checked="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+        <b>Électrique</b><span>Recharge en kWh</span>
+      </button>
+      <button type="button" class="tp" id="tpFuel" role="radio" data-type="fuel" style="--tc:var(--fuel)" aria-checked="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>
+        <b>Essence</b><span>Plein en litres</span>
+      </button>
+    </div>
+    <div class="field">
+      <label for="fDate">Date</label>
+      <input type="date" id="fDate" required>
+    </div>
+    <div class="field">
+      <label for="fQty" id="qtyLabel">kWh rechargés</label>
+      <input type="text" id="fQty" inputmode="decimal" autocomplete="off" placeholder="ex. 18,5">
+    </div>
+    <div class="pair">
+      <div class="field">
+        <label for="fUnit" id="unitLabel">Prix du kWh (XPF)</label>
+        <input type="text" id="fUnit" inputmode="decimal" autocomplete="off" placeholder="ex. 27">
+      </div>
+      <div class="field">
+        <label for="fTotal">Montant total (XPF)</label>
+        <input type="text" id="fTotal" inputmode="numeric" autocomplete="off" placeholder="ex. 500">
+      </div>
+    </div>
+    <p class="hint" id="hint">Remplis le prix du kWh ou le montant total : l'autre se calcule tout seul.</p>
+    <div class="fuel-extra" id="fuelExtra">
+      <label class="check" for="fFull">
+        <input type="checkbox" id="fFull">
+        <span class="cbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>
+        <span class="ctext"><b>Plein complet</b></span>
+      </label>
+      <div class="field" id="kmField" hidden>
+        <label for="fKm">Kilométrage</label>
+        <input type="text" id="fKm" inputmode="numeric" autocomplete="off" placeholder="ex. 48 230">
+      </div>
+    </div>
+    <div class="field">
+      <label for="fNote">Note (facultatif)</label>
+      <input type="text" id="fNote" maxlength="80" autocomplete="off" placeholder="Maison, borne, station…">
+    </div>
+    <p class="err" id="fErr" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="cancelBtn">Annuler</button>
+      <button type="submit" class="btn primary" id="saveBtn">Enregistrer</button>
+      <button type="button" class="btn danger" id="delBtn" hidden>Supprimer ce plein</button>
+    </div>
+  </form>
+</div>
+
+<div class="backdrop" id="histWrap" hidden>
+  <div class="sheet hist" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="hist-head"><h3 id="histTitle">Historique des charges</h3><button type="button" class="linkbtn" id="histCopy">Copier</button></div>
+    <div class="hist-sum" id="histSum"></div>
+    <div class="hist-list" id="histList"></div>
+    <button type="button" class="btn" id="histClose">Fermer</button>
+  </div>
+</div>
+
+<div class="backdrop" id="vizWrap" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="vizTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <h3 id="vizTitle">Réglages</h3>
+    <span class="flabel" id="vizLab">Affichage de la charge</span>
+    <div class="vprev" aria-hidden="true"><div class="vprev-in viz" id="vizPrev"></div></div>
+    <div class="vlist" id="vizList" role="radiogroup" aria-labelledby="vizLab"></div>
+    <div class="set-sec" id="pushSec" hidden>
+      <span class="flabel">Notifications de charge</span>
+      <p class="set-note" id="pushNote"></p>
+      <button type="button" class="btn" id="pushBtn">Activer les notifications</button>
+    </div>
+    <div class="set-sec">
+      <span class="flabel">Sauvegarde</span>
+      <div class="go-row"><button type="button" class="btn" id="expBtn">Exporter</button><button type="button" class="btn" id="impBtn">Importer</button></div>
+      <div class="imp" id="impBox" hidden>
+        <label for="impTxt">Colle ici le texte exporté</label>
+        <textarea id="impTxt" rows="4" autocomplete="off" spellcheck="false"></textarea>
+        <button type="button" class="btn primary" id="impOk">Importer ces données</button>
+      </div>
+      <p class="set-note" id="bakMsg"></p>
+    </div>
+    <button type="button" class="btn primary" id="vizOk">OK</button>
+  </div>
+</div>
+
+<div class="backdrop" id="pickWrap" hidden>
+  <div class="sheet picker" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <h3 id="pickTitle">Puissance de charge</h3>
+    <div class="wheel-wrap">
+      <div class="wheel-band" aria-hidden="true"></div>
+      <div class="wheel" id="wheel" tabindex="0" role="listbox" aria-labelledby="pickTitle"></div>
+    </div>
+    <p class="ch-note" id="pickNote"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="pickCancel">Annuler</button>
+      <button type="button" class="btn primary" id="pickOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+  var MSHORT=['Janv.','Févr.','Mars','Avr.','Mai','Juin','Juil.','Août','Sept.','Oct.','Nov.','Déc.'];
+  var T={
+    fuel:{label:'Essence',unit:'L',qty:'Quantité (litres)',price:'Prix au litre (XPF)',priceWord:'le prix au litre',qtyPh:'ex. 45',unitPh:'ex. 165',totPh:'ex. 7 400'},
+    elec:{label:'Électrique',unit:'kWh',qty:'kWh rechargés',price:'Prix du kWh (XPF)',priceWord:'le prix du kWh',qtyPh:'ex. 18,5',unitPh:'ex. 27',totPh:'ex. 500'}
+  };
+  var nf0=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0});
+  var nf1=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
+  var nf2=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function xpf(n){return nf0.format(Math.round(n))+' XPF';}
+  function pad(n){return String(n).padStart(2,'0');}
+  function todayStr(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+  function parseNum(v){var s=String(v==null?'':v).replace(/[\s  ]/g,'').replace(',','.');if(s==='')return NaN;var n=Number(s);return isFinite(n)?n:NaN;}
+  function fmtIn(n){if(!isFinite(n))return '';return String(Math.round(n*100)/100).replace('.',',');}
+  function dateLabel(s){var p=s.split('-');var d=new Date(+p[0],+p[1]-1,+p[2]);var t=d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});return t.charAt(0).toUpperCase()+t.slice(1);}
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+
+  var NOW_Y=new Date().getFullYear(), NOW_M=new Date().getMonth();
+  var savedWin=3;try{var sw=Number(localStorage.getItem('suivi-win'));if(sw===3||sw===6||sw===12)savedWin=sw;}catch(e){}
+  var S={entries:[],win:savedWin,recentN:8,year:NOW_Y,open:new Set([NOW_M]),col:null,memory:false,canWrite:true,readOnly:false,charge:null,db:null,server:[],chServer:[],hist:[],outbox:[],pending:{},baseMsg:'',baseKind:'',editing:null,type:'elec',lastEdited:'unit',unitTouched:false,first:true};
+
+  function norm(id,d){
+    if(!d||typeof d!=='object')return null;
+    var type=d.type==='elec'?'elec':(d.type==='fuel'?'fuel':null);
+    var qty=Number(d.qty),total=Number(d.total);
+    if(!type||!(qty>0)||!(total>=0)||typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date))return null;
+    var unit=Number(d.unit);if(!(unit>=0))unit=total/qty;
+    var km=Number(d.km);
+    return {id:String(id),type:type,qty:qty,total:total,unit:unit,date:d.date,note:typeof d.note==='string'?d.note.slice(0,80):'',createdAt:typeof d.createdAt==='string'?d.createdAt:'',km:km>0?km:null,full:d.full===true};
+  }
+
+  function aggregate(y){
+    var months=[];for(var i=0;i<12;i++)months.push({fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0},items:[]});
+    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0}};
+    S.entries.forEach(function(e){
+      if(Number(e.date.slice(0,4))!==y)return;
+      var m=Number(e.date.slice(5,7))-1;if(m<0||m>11)return;
+      var b=months[m][e.type];b.q+=e.qty;b.t+=e.total;b.n++;months[m].items.push(e);
+      tot[e.type].q+=e.qty;tot[e.type].t+=e.total;tot[e.type].n++;
+    });
+    months.forEach(function(m){m.items.sort(function(a,b){return b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt);});});
+    return {months:months,tot:tot};
+  }
+
+  function ringSVG(f,e){
+    var C=2*Math.PI*50,total=f+e;
+    var out='<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" style="stroke:#1C2530" stroke-width="10"/>';
+    if(total>0){
+      var gap=(f>0&&e>0)?2.5:0,lf=C*f/total,le=C*e/total;
+      if(e>0)out+='<circle cx="60" cy="60" r="50" fill="none" style="stroke:var(--elec)" stroke-width="10" stroke-dasharray="'+Math.max(le-gap,1).toFixed(2)+' '+C.toFixed(2)+'" stroke-dashoffset="0"/>';
+      if(f>0)out+='<circle cx="60" cy="60" r="50" fill="none" style="stroke:var(--fuel)" stroke-width="10" stroke-dasharray="'+Math.max(lf-gap,1).toFixed(2)+' '+C.toFixed(2)+'" stroke-dashoffset="'+(-le).toFixed(2)+'"/>';
+    }
+    return out+'</svg>';
+  }
+
+  function plural(n,one,many){return n+' '+(n>1?many:one);}
+
+  /* Rolling average: the last N calendar months up to this one, divided by the months that have at least one entry */
+  function windowData(n){
+    var keys=[],y=NOW_Y,m=NOW_M,i;
+    for(i=0;i<n;i++){keys.unshift(y+'-'+pad(m+1));m--;if(m<0){m=11;y--;}}
+    var map={};keys.forEach(function(k){map[k]={has:false};});
+    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0}};
+    S.entries.forEach(function(e){
+      var b=map[e.date.slice(0,7)];if(!b)return;
+      b.has=true;tot[e.type].q+=e.qty;tot[e.type].t+=e.total;tot[e.type].n++;
+    });
+    var act=keys.filter(function(k){return map[k].has;});
+    return {tot:tot,active:act.length,first:act[0],last:act[act.length-1]};
+  }
+  function keyLabel(k,withYear){var m=Number(k.slice(5,7))-1;return MSHORT[m].toLowerCase()+(withYear?' '+k.slice(0,4):'');}
+
+  function renderHero(){
+    var w=windowData(S.win),f=w.tot.fuel,e=w.tot.elec,n=w.active;
+    var avgF=n?f.t/n:0,avgE=n?e.t/n:0,total=avgF+avgE;
+    document.querySelectorAll('.seg-ctl button').forEach(function(b){b.setAttribute('aria-checked',String(Number(b.getAttribute('data-win'))===S.win));});
+    $('ring').innerHTML=ringSVG(avgF,avgE);
+    $('avgTotal').textContent=nf0.format(Math.round(total));
+    $('fuelAmt').innerHTML=esc(nf0.format(Math.round(avgF)))+'<small>XPF/mois</small>';
+    $('elecAmt').innerHTML=esc(nf0.format(Math.round(avgE)))+'<small>XPF/mois</small>';
+    $('fuelQty').textContent=nf1.format(n?f.q/n:0)+' L';
+    $('elecQty').textContent=nf1.format(n?e.q/n:0)+' kWh';
+    $('fuelPrice').textContent='Prix moyen : '+(f.q>0?nf0.format(f.t/f.q)+' XPF/L':'—');
+    $('elecPrice').textContent='Prix moyen : '+(e.q>0?nf1.format(e.t/e.q)+' XPF/kWh':'—');
+    $('fuelShare').textContent=(total>0?Math.round(avgF/total*100):0)+' %';
+    $('elecShare').textContent=(total>0?Math.round(avgE/total*100):0)+' %';
+    var meta=$('meta');
+    meta.hidden=!n;
+    if(!n){
+      meta.textContent='';
+    }else{
+      var sameY=w.first.slice(0,4)===w.last.slice(0,4);
+      var range=n===1?keyLabel(w.first,true):keyLabel(w.first,!sameY)+' à '+keyLabel(w.last,true);
+      meta.className='meta';
+      meta.textContent='Calculé sur '+n+' mois renseigné'+(n>1?'s':'')+' ('+range+') · '+plural(f.n,'plein','pleins')+' · '+plural(e.n,'recharge','recharges');
+    }
+  }
+
+  /* Km per tank, full-to-full: distance between two "plein complet" odometer readings; energy and cost are everything added after the first full up to and including the next one */
+  function kmStats(n){
+    var keys={},y=NOW_Y,m=NOW_M,i;
+    for(i=0;i<n;i++){keys[y+'-'+pad(m+1)]=true;m--;if(m<0){m=11;y--;}}
+    var all=S.entries.slice().sort(function(a,b){return a.date.localeCompare(b.date)||(a.km||0)-(b.km||0)||a.createdAt.localeCompare(b.createdAt);});
+    var idx=[];all.forEach(function(e,k){if(e.full&&e.km>0)idx.push(k);});
+    var dist=0,L=0,kwh=0,cost=0,count=0;
+    for(i=1;i<idx.length;i++){
+      var a=all[idx[i-1]],b=all[idx[i]],d=b.km-a.km;
+      if(!(d>0)||!keys[b.date.slice(0,7)])continue;
+      for(var k=idx[i-1]+1;k<=idx[i];k++){var e=all[k];if(e.type==='fuel')L+=e.qty;else kwh+=e.qty;cost+=e.total;}
+      dist+=d;count++;
+    }
+    return {count:count,avg:count?dist/count:0,l100:dist?L/dist*100:0,k100:dist?kwh/dist*100:0,xpfkm:dist?cost/dist:0};
+  }
+
+  function renderKm(){
+    var k=kmStats(S.win);
+    if(!k.count){
+      $('kmAvg').textContent='—';$('kmCount').textContent='';
+      $('kmDet').textContent='';
+      return;
+    }
+    $('kmAvg').innerHTML=esc(nf0.format(Math.round(k.avg)))+'<small>km</small>';
+    $('kmCount').textContent='sur '+k.count+' plein'+(k.count>1?'s':'');
+    $('kmDet').textContent=nf1.format(k.l100)+' L/100 km · '+nf1.format(k.k100)+' kWh/100 km · '+nf1.format(k.xpfkm)+' XPF/km';
+  }
+
+  /* ---------- Charge: live estimate of the battery while plugged in (Shark 6: 29.58 kWh LFP, 7 kW AC max) ---------- */
+  var BATT=29.58,AC_MAX=7,KWH_KM=0.24,FLOOR=25,LS_CHARGE='suivi-charge-v1',POWERS=[1.8,3.6,7,11,22,40];
+  var chargeDirty=false,chStartTouched=false;
+  /* AC efficiency calibrated on the car's own estimate (1.9 kW, 66 % -> 5 h 30 gives ~0.96); a photo showing the time left recalibrates it */
+  function acEff(){var e=S.charge?Number(S.charge.eff):0;return e>=0.8&&e<=1?e:0.96;}
+  function chargeRate(p){var dc=p>=40,eff=dc?0.93:acEff(),pin=dc?p:Math.min(p,AC_MAX);return {dc:dc,eff:eff,pin:pin,pctH:pin*eff/BATT*100};}
+  function pctAfter(start,p,h){
+    var r=chargeRate(p),pct=start;if(!(h>0))return pct;
+    if(r.dc&&pct<80){var t1=(80-pct)/r.pctH;if(h<=t1)return pct+h*r.pctH;pct=80;h-=t1;}
+    return Math.min(100,pct+h*(r.dc?r.pctH/2:r.pctH));
+  }
+  function hoursToFull(start,p){
+    var r=chargeRate(p),pct=start,h=0;if(pct>=100)return 0;
+    if(r.dc&&pct<80){h+=(80-pct)/r.pctH;pct=80;}
+    return h+(100-pct)/(r.dc?r.pctH/2:r.pctH);
+  }
+  function fmtDur(h){var m=Math.max(0,Math.round(h*60)),hh=Math.floor(m/60),mm=m%60;return hh?hh+' h '+pad(mm):mm+' min';}
+  function fmtClock(ms){
+    var d=new Date(ms),n=new Date(),t=pad(d.getHours())+':'+pad(d.getMinutes());
+    var day=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5);
+    if(day===1)return 'demain '+t;
+    if(day>1)return d.toLocaleDateString('fr-FR',{weekday:'short'})+' '+t;
+    if(day===-1)return 'hier '+t;
+    return t;
+  }
+  function nowHM(){var d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes());}
+  function normCharge(c){
+    c=c&&typeof c==='object'?c:{};var p=Number(c.power);
+    var sp=Math.min(100,Math.max(FLOOR,isFinite(Number(c.startPct))?Number(c.startPct):FLOOR)),sa=Number(c.startAt)||0;
+    var pp=Number(c.plugPct),pa=Number(c.plugAt);
+    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.8&&Number(c.eff)<=1)?Number(c.eff):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,updatedAt:Number(c.updatedAt)||0};
+  }
+  function pushCharge(){
+    if(!S.db){chargeDirty=true;return;}
+    chargeDirty=false;
+    try{S.db.doc('etat/charge').set({active:S.charge.active,startPct:S.charge.startPct,startAt:S.charge.startAt,plugPct:S.charge.plugPct,plugAt:S.charge.plugAt,kwhSeen:S.charge.kwhSeen||0,eff:S.charge.eff||0,power:S.charge.power,updatedAt:S.charge.updatedAt}).catch(function(){chargeDirty=true;});}
+    catch(e){chargeDirty=true;}
+  }
+  function saveCharge(){S.charge.updatedAt=Date.now();lsSet(LS_CHARGE,S.charge);pushCharge();renderCharge();schedulePush();}
+  function subscribeCharge(){
+    try{
+      S.db.doc('etat/charge').onSnapshot(function(snap){
+        if(!snap.exists)return;
+        var rc=normCharge(snap.data());
+        if(rc.updatedAt>S.charge.updatedAt){S.charge=rc;lsSet(LS_CHARGE,rc);renderCharge();}
+      },function(){});
+    }catch(e){}
+    if(chargeDirty)pushCharge();
+  }
+  window.addEventListener('online',function(){if(chargeDirty)pushCharge();});
+  function startFromInput(){
+    var v=$('chStart').value,now=Date.now();
+    if(!/^\d{2}:\d{2}$/.test(v))return now;
+    var d=new Date();d.setHours(Number(v.slice(0,2)),Number(v.slice(3,5)),0,0);
+    var t=d.getTime();if(t>now+60000)t-=864e5;return t;
+  }
+  function chargeNow(){
+    var c=S.charge,pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5),r=chargeRate(c.power);
+    var added=Math.max(0,pct-c.plugPct)/100*BATT;
+    return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:added/r.eff,km:added/KWH_KM,range:Math.max(0,pct-FLOOR)/100*BATT/KWH_KM};
+  }
+  function chargeRing(start,cur){
+    var C=2*Math.PI*50,a=C*start/100,b=C*Math.max(0,cur-start)/100,t=2*Math.PI*FLOOR/100;
+    var out='<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" style="stroke:#1C2530" stroke-width="10"/>';
+    if(a>0.5)out+='<circle cx="60" cy="60" r="50" fill="none" style="stroke:#4ADE80;opacity:.35" stroke-width="10" stroke-dasharray="'+a.toFixed(2)+' '+C.toFixed(2)+'"/>';
+    if(b>0.5)out+='<circle cx="60" cy="60" r="50" fill="none" style="stroke:#4ADE80" stroke-width="10" stroke-dasharray="'+b.toFixed(2)+' '+C.toFixed(2)+'" stroke-dashoffset="'+(-a).toFixed(2)+'"/>';
+    out+='<line x1="'+(60+42*Math.cos(t)).toFixed(2)+'" y1="'+(60+42*Math.sin(t)).toFixed(2)+'" x2="'+(60+58*Math.cos(t)).toFixed(2)+'" y2="'+(60+58*Math.sin(t)).toFixed(2)+'" style="stroke:#E9EEF3" stroke-width="1.6"/>';
+    return out+'</svg>';
+  }
+  function renderCharge(){
+    var c=S.charge;if(!c)return;
+    $('chSetup').hidden=c.active;$('chLive').hidden=!c.active;
+    var slot=slotOf(c.power);
+    document.querySelectorAll('#chPower button,#chPowerLive button').forEach(function(b){
+      var preset=Number(b.getAttribute('data-p')),on=PRESETS.indexOf(preset)===slot;
+      b.setAttribute('aria-checked',String(on));
+      b.innerHTML=esc(nf1.format(on?c.power:preset))+'<small>kW</small>';
+    });
+    var r=chargeRate(c.power);
+    $('chPowerNote').textContent=(!r.dc&&c.power>AC_MAX)?'La voiture charge au maximum à 7 kW sur ce type de borne.':'';
+    if(!c.active){
+      if(!chStartTouched)$('chStart').value=nowHM();
+      var sp=Math.max(FLOOR,Number($('chPct').value));if(!isFinite(sp))sp=FLOOR;
+      $('chPctOut').textContent=sp+' %';
+      $('chRingSetup').innerHTML=chargeRing(sp,sp);
+      var hrs=hoursToFull(sp,c.power);
+      $('foldSetupSum').textContent=nf1.format(c.power)+' kW · '+($('chStart').value||nowHM());
+      $('chPreview').textContent=sp>=100?'Batterie déjà pleine.':'Plein (100 %) vers '+fmtClock(startFromInput()+hrs*36e5)+' · '+fmtDur(hrs)+' de charge';
+      $('tabPct').hidden=true;
+      return;
+    }
+    var n=chargeNow(),shown=Math.floor(n.pct);
+    $('foldLiveSum').textContent=nf1.format(c.power)+' kW · '+fmtClock(c.plugAt);
+    renderViz(n,c);
+    if(n.pct>=100){
+      var doneAt=c.startAt+hoursToFull(c.startPct,c.power)*36e5;
+      $('chFull').textContent='Pleine';$('chFullSub').textContent='depuis '+fmtClock(doneAt);
+      $('tabPct').hidden=false;$('tabPct').textContent='100\u00a0%';
+    }else{
+      var fullAt=Date.now()+n.left*36e5;
+      $('chFull').textContent=fmtClock(fullAt);$('chFullSub').textContent='dans '+fmtDur(n.left);
+      $('tabPct').hidden=false;$('tabPct').textContent=shown+'\u00a0%';
+    }
+    $('chAdded').textContent='+'+nf1.format(n.added)+' kWh';
+    $('chAddedSub').textContent='≈ +'+nf0.format(n.km)+' km';
+    $('chRange').textContent='≈ '+nf0.format(n.range)+' km';
+    $('chMeta').textContent='Branché '+fmtClock(c.plugAt)+' à '+Math.round(c.plugPct)+' %'+(r.pin<c.power?' · la voiture charge à 7 kW':'');
+  }
+  /* Power picker: a scroll wheel that applies only on OK */
+  var PICK_VALS=[];for(var pk=10;pk<=74;pk++)PICK_VALS.push(pk/10);PICK_VALS.push(11,22,40);
+  var ROW=44,pickCtx=null,pickIdx=0;
+  $('wheel').innerHTML=PICK_VALS.map(function(v,k){return '<div role="option" id="pk'+k+'" data-i="'+k+'" aria-selected="false">'+nf1.format(v)+' kW</div>';}).join('');
+  function closestIdx(p){var best=0;PICK_VALS.forEach(function(v,k){if(Math.abs(v-p)<Math.abs(PICK_VALS[best]-p))best=k;});return best;}
+  function markPick(k){
+    k=Math.max(0,Math.min(PICK_VALS.length-1,k));if(k===pickIdx&&$('pk'+k).classList.contains('on'))return;
+    var old=$('pk'+pickIdx);if(old){old.classList.remove('on');old.setAttribute('aria-selected','false');}
+    pickIdx=k;var el=$('pk'+k);el.classList.add('on');el.setAttribute('aria-selected','true');
+    $('wheel').setAttribute('aria-activedescendant','pk'+k);
+    var v=PICK_VALS[k];
+    $('pickNote').textContent=(v>AC_MAX&&v<40)?'La voiture chargera à 7 kW sur ce type de borne.':'';
+  }
+  function openPicker(ctx,start){
+    pickCtx=ctx;$('pickWrap').hidden=false;document.body.classList.add('lock');
+    var k=closestIdx(start);markPick(k);
+    requestAnimationFrame(function(){$('wheel').scrollTop=k*ROW;$('wheel').focus({preventScroll:true});});
+  }
+  function closePicker(){$('pickWrap').hidden=true;if($('sheetWrap').hidden)document.body.classList.remove('lock');pickCtx=null;}
+  $('wheel').addEventListener('scroll',function(){markPick(Math.round(this.scrollTop/ROW));},{passive:true});
+  $('wheel').addEventListener('click',function(e){var it=e.target.closest('[data-i]');if(!it)return;var k=Number(it.getAttribute('data-i'));this.scrollTo({top:k*ROW,behavior:'smooth'});markPick(k);});
+  $('wheel').addEventListener('keydown',function(e){
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();var k=pickIdx+(e.key==='ArrowDown'?1:-1);k=Math.max(0,Math.min(PICK_VALS.length-1,k));this.scrollTop=k*ROW;markPick(k);}
+    else if(e.key==='Enter'){e.preventDefault();$('pickOk').click();}
+  });
+  $('pickCancel').addEventListener('click',closePicker);
+  $('pickWrap').addEventListener('click',function(e){if(e.target===this)closePicker();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('pickWrap').hidden)closePicker();});
+  $('pickOk').addEventListener('click',function(){
+    var p=PICK_VALS[Math.max(0,Math.min(PICK_VALS.length-1,Math.round($('wheel').scrollTop/ROW)))];var ctx=pickCtx;closePicker();
+    if(!(p>0))return;
+    if(p===S.charge.power){renderCharge();return;}
+    if(ctx==='live'&&S.charge.active){var n=chargeNow();S.charge.startPct=Math.max(FLOOR,n.pct);S.charge.startAt=Date.now();}
+    S.charge.power=p;saveCharge();
+  });
+  $('chPct').addEventListener('input',renderCharge);
+  $('chStart').addEventListener('input',function(){chStartTouched=true;renderCharge();});
+  var PRESETS=[1.8,3.6,7,11,22,40];
+  function slotOf(p){var best=0;PRESETS.forEach(function(v,k){if(Math.abs(v-p)<Math.abs(PRESETS[best]-p))best=k;});return best;}
+  function onChip(ctx){return function(e){
+    var b=e.target.closest('button[data-p]');if(!b)return;
+    var preset=Number(b.getAttribute('data-p')),k=PRESETS.indexOf(preset);
+    openPicker(ctx,k===slotOf(S.charge.power)?S.charge.power:preset);
+  };}
+  $('chPower').addEventListener('click',onChip('setup'));
+  $('chPowerLive').addEventListener('click',onChip('live'));
+  $('chGo').addEventListener('click',function(){
+    var sp=Number($('chPct').value);
+    S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=startFromInput();
+    S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;
+    chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
+  });
+  $('chFix').addEventListener('click',function(){
+    var box=$('chFixBox'),open=box.hidden;box.hidden=!open;
+    if(open){var v=Math.max(FLOOR,Math.floor(chargeNow().pct));$('chFixPct').value=v;$('chFixOut').textContent=v+' %';}
+  });
+  $('chFixPct').addEventListener('input',function(){$('chFixOut').textContent=this.value+' %';});
+  $('chFixOk').addEventListener('click',function(){
+    var v=Math.max(FLOOR,Number($('chFixPct').value));if(!isFinite(v))return;
+    S.charge.startPct=v;S.charge.startAt=Date.now();S.charge.plugPct=Math.min(S.charge.plugPct,v);$('chFixBox').hidden=true;saveCharge();
+  });
+  $('chEnd').addEventListener('click',function(){
+    var n=chargeNow(),seen=S.charge.kwhSeen||0,kwh=seen>0?seen:n.grid;
+    if(n.added>=0.1||seen>0){
+      queue({op:'set',col:'charges',id:newId(),data:{plugAt:S.charge.plugAt,endAt:Date.now(),plugPct:Math.round(S.charge.plugPct),endPct:Math.floor(n.pct),kwhBatt:Math.round(n.added*10)/10,kwhGrid:Math.round(kwh*10)/10,fromCharger:seen>0,power:S.charge.power}});
+    }
+    S.charge.active=false;S.charge.kwhSeen=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent='';saveCharge();
+    if(kwh>=0.1&&S.canWrite){
+      openSheet(null);setType('elec',true);
+      $('fQty').value=fmtIn(Math.round(kwh*10)/10);recalc('qty');
+      $('photoMsg').textContent=seen>0?'kWh lus sur la photo de la borne.':'kWh estimés : corrige avec le chiffre de la borne si tu l’as.';
+    }
+  });
+  function setFold(id,open){var f=$(id);if(!f)return;var h=f.querySelector('.fold-head');h.setAttribute('aria-expanded',String(open));$(h.getAttribute('aria-controls')).hidden=!open;}
+  document.querySelectorAll('.fold-head').forEach(function(h){h.addEventListener('click',function(){setFold(h.parentNode.id,h.getAttribute('aria-expanded')!=='true');});});
+  /* ---------- Charge display styles (1 = green ring by default) ---------- */
+  var VIZ_BOLT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>';
+  var VIZ=[
+    {n:'Anneau vert',i:'<circle cx="12" cy="12" r="8" opacity=".3"/><path d="M12 4a8 8 0 1 1-7.6 10.5"/>'},
+    {n:'Pile horizontale',i:'<rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><rect x="4.5" y="9.5" width="9" height="5" rx="1" fill="currentColor" stroke="none"/>'},
+    {n:'Pile verticale',i:'<rect x="7" y="4.5" width="10" height="17" rx="2.5"/><path d="M10 2.5h4"/><path d="M9.2 13.5q1.4-1.4 2.8 0t2.8 0V19.3H9.2z" fill="currentColor" stroke="none"/>'},
+    {n:'Jauge',i:'<path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/>'},
+    {n:'Anneau LED',i:(function(){var o='';for(var k=0;k<10;k++){var a=(-90+k*36)*Math.PI/180;o+='<path d="M'+(12+5.5*Math.cos(a)).toFixed(1)+' '+(12+5.5*Math.sin(a)).toFixed(1)+'L'+(12+9*Math.cos(a)).toFixed(1)+' '+(12+9*Math.sin(a)).toFixed(1)+'"'+(k>6?' opacity=".3"':'')+'/>';}return o;})()},
+    {n:'Flux d’énergie',i:'<circle cx="5" cy="12" r="3"/><path d="M9.5 12h.5M12 12h.5"/><path d="M14.5 15.5v-3.5l1.8-2.5h3.4l1.8 2.5v3.5z"/>'}
+  ];
+  var vizStyle=1;try{var vs0=Number(localStorage.getItem('suivi-viz'));if(vs0>=1&&vs0<=6)vizStyle=vs0;}catch(e){}
+  var vizKey='';
+  function vizCenter(t,full){return '<div class="vz-c">'+VIZ_BOLT+'<b>'+t+'</b><span>'+(full?'Pleine':'En charge')+'</span></div>';}
+  function wavePath(y0,amp,ph){var d='M0,'+y0.toFixed(1)+' ';for(var k=0;k<16;k++){var yy=y0+(((k+ph)%2===0)?amp:-amp);d+='Q'+(k*15+7.5)+','+yy.toFixed(1)+' '+((k+1)*15)+','+y0.toFixed(1)+' ';}return d+'V210 H0 Z';}
+  function vizHTML(style,p,full,fullAt,range){
+    p=Math.max(0,Math.min(1,p));var t=Math.floor(p*100)+' %',k,a;
+    if(style===2)return '<div class="v2"><div class="bat"><div class="fill" style="width:'+(p*100).toFixed(1)+'%"></div><span class="res"></span><b>'+t+'</b></div><div class="nub"></div></div><div class="v2cap"><span>Réserve 25 %</span><span>'+(full?'Pleine':'Plein vers '+esc(fullAt))+'</span></div>';
+    if(style===3){var y=206*(1-p),amp=full?0:5;
+      return '<div class="v3"><div class="vbat"><div class="cap"></div><div class="body"><svg viewBox="0 0 120 206" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="vzw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ADE80"/><stop offset="1" stop-color="#15803D"/></linearGradient></defs><g class="wv"><path d="'+wavePath(y-2,amp,1)+'" fill="#4ADE80" opacity=".35"/><path d="'+wavePath(y+2,amp,0)+'" fill="url(#vzw)"/></g><line x1="8" x2="112" y1="154.5" y2="154.5" stroke="rgba(233,238,243,.55)" stroke-width="1.5" stroke-dasharray="5 4"/></svg></div></div><div class="v3t"><b>'+t+'</b><span><em>≈ '+nf0.format(range)+' km</em> d’autonomie</span><span>'+(full?'<em>Pleine</em>':'Plein vers <em>'+esc(fullAt)+'</em>')+'</span></div></div>';}
+    if(style===4){var cx=150,cy=150,r=118;function pt(q,rr){var an=Math.PI+Math.PI*q;return [cx+rr*Math.cos(an),cy+rr*Math.sin(an)];}
+      var p0=pt(0,r),p1=pt(p,r),pe=pt(1,r),pr=pt(0.25,r),ticks='';
+      [0,25,50,75,100].forEach(function(v){var q=v/100,u=pt(q,r-22),w=pt(q,r-12),l=pt(q,r-40);ticks+='<line x1="'+u[0].toFixed(1)+'" y1="'+u[1].toFixed(1)+'" x2="'+w[0].toFixed(1)+'" y2="'+w[1].toFixed(1)+'" stroke="#8C99A7" stroke-width="2"/><text x="'+l[0].toFixed(1)+'" y="'+(l[1]+5).toFixed(1)+'" fill="#8C99A7" font-size="14" text-anchor="middle" font-family="Barlow, sans-serif">'+v+'</text>';});
+      for(k=5;k<100;k+=5){if(k%25===0)continue;var u2=pt(k/100,r-18),w2=pt(k/100,r-12);ticks+='<line x1="'+u2[0].toFixed(1)+'" y1="'+u2[1].toFixed(1)+'" x2="'+w2[0].toFixed(1)+'" y2="'+w2[1].toFixed(1)+'" stroke="#4A5866" stroke-width="1.5"/>';}
+      var nd=pt(p,r-30),arc=function(f,to,stroke){return '<path d="M'+f[0].toFixed(1)+','+f[1].toFixed(1)+' A'+r+','+r+' 0 0 1 '+to[0].toFixed(1)+','+to[1].toFixed(1)+'" fill="none" stroke="'+stroke+'" stroke-width="16" stroke-linecap="round"/>';};
+      return '<div class="vz" style="width:300px;height:220px"><svg viewBox="0 0 300 220" width="300" height="220" aria-hidden="true"><defs><linearGradient id="vza" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#15A157"/><stop offset="1" stop-color="#6EE7A0"/></linearGradient></defs>'+arc(p0,pe,'#1C2530')+arc(p0,pr,'#3A2A1A')+(p>0.255?arc(pr,p1,'url(#vza)'):'')+ticks+
+        '<line x1="'+cx+'" y1="'+cy+'" x2="'+nd[0].toFixed(1)+'" y2="'+nd[1].toFixed(1)+'" stroke="#E9EEF3" stroke-width="4" stroke-linecap="round"/><circle cx="'+cx+'" cy="'+cy+'" r="10" fill="#E9EEF3"/><circle cx="'+cx+'" cy="'+cy+'" r="4" fill="#0B0F14"/><text x="'+cx+'" y="205" fill="#E9EEF3" font-size="40" font-weight="700" text-anchor="middle" font-family="Saira, sans-serif">'+t+'</text></svg></div>';}
+    if(style===5){var segs='',n=40;for(k=0;k<n;k++){a=(-90+k*360/n+360/n/2)*Math.PI/180;var lit=(k+1)/n<=p,cur=!lit&&k/n<p&&!full;
+        segs+='<line'+(cur?' class="cur"':'')+' x1="'+(110+76*Math.cos(a)).toFixed(1)+'" y1="'+(110+76*Math.sin(a)).toFixed(1)+'" x2="'+(110+98*Math.cos(a)).toFixed(1)+'" y2="'+(110+98*Math.sin(a)).toFixed(1)+'" stroke="'+(lit?'#4ADE80':(cur?'#2E8A55':'#1C2530'))+'" stroke-width="7" stroke-linecap="round"/>';}
+      return '<div class="vz" style="width:250px;height:250px"><svg viewBox="0 0 220 220" width="250" height="250" aria-hidden="true">'+segs+'</svg>'+vizCenter(t,full)+'</div>';}
+    if(style===6){var dots='';for(k=0;k<7;k++)dots+='<circle class="fd" style="animation-delay:'+(k*0.15).toFixed(2)+'s" cx="'+(78+k*15)+'" cy="96" r="3" fill="'+(full?'#2A3642':'#4ADE80')+'"/>';
+      return '<div class="vz" style="width:330px;max-width:100%;height:170px"><svg viewBox="0 0 330 170" width="330" height="170" style="max-width:100%" aria-hidden="true"><circle cx="40" cy="96" r="30" fill="#0F151C" stroke="#3A4856" stroke-width="2"/><g transform="translate(28,82)" stroke="#E9EEF3" stroke-width="2.4" stroke-linecap="round" fill="none"><path d="M6 0v7M18 0v7M2 7h20v6a10 10 0 0 1-20 0z"/><path d="M12 23v6"/></g>'+dots+
+        '<path d="M182,122 L182,92 L206,92 L224,66 L268,66 L278,92 L318,92 L318,122 Z" fill="#141B23" stroke="#5A6878" stroke-width="2.4" stroke-linejoin="round"/><path d="M212,90 L226,71 L245,71 L245,90 Z M250,71 L264,71 L272,90 L250,90 Z" fill="#1F2B38"/><rect x="196" y="100" width="110" height="10" rx="5" fill="#1C2530"/><rect x="196" y="100" width="'+(110*p).toFixed(1)+'" height="10" rx="5" fill="#4ADE80"/><circle cx="210" cy="124" r="14" fill="#0B0F14" stroke="#5A6878" stroke-width="2.4"/><circle cx="292" cy="124" r="14" fill="#0B0F14" stroke="#5A6878" stroke-width="2.4"/><path d="M248,40 l-8,12 h6 l-2,10 l9,-13 h-6 l2,-9z" fill="#4ADE80"/></svg></div><div class="v6t"><b>'+t+'</b><span>'+(full?'Batterie pleine':'Énergie de la borne vers la batterie')+'</span></div>';}
+    var C=2*Math.PI*92,Lr=C*p;a=(-90+360*p)*Math.PI/180;var x=110+92*Math.cos(a),y1=110+92*Math.sin(a);
+    return '<div class="vz" style="width:250px;height:250px"><svg viewBox="0 0 220 220" width="250" height="250" aria-hidden="true"><defs><linearGradient id="vzg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6EE7A0"/><stop offset="1" stop-color="#15A157"/></linearGradient><filter id="vzgl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter></defs>'+
+      '<circle cx="110" cy="110" r="92" fill="none" stroke="#1C2530" stroke-width="14"/>'+(p>0.005?'<circle cx="110" cy="110" r="92" fill="none" stroke="url(#vzg1)" stroke-width="14" stroke-linecap="round" stroke-dasharray="'+Lr.toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 110 110)"/>':'')+
+      (full?'':'<circle class="tip" cx="'+x.toFixed(1)+'" cy="'+y1.toFixed(1)+'" r="11" fill="#6EE7A0" filter="url(#vzgl)"/><circle cx="'+x.toFixed(1)+'" cy="'+y1.toFixed(1)+'" r="4.5" fill="#fff"/>')+
+      '<line x1="190" y1="110" x2="214" y2="110" stroke="#E9EEF3" stroke-width="2" opacity=".8"/></svg>'+vizCenter(t,full)+'</div>';
+  }
+  function renderViz(n,c){
+    var full=n.pct>=100,fa=full?'':fmtClock(Date.now()+n.left*36e5),shown=Math.floor(n.pct);
+    var key=vizStyle+'|'+shown+'|'+fa+'|'+Math.round(n.range);
+    if(key===vizKey)return;vizKey=key;
+    var el=$('chViz');el.innerHTML=vizHTML(vizStyle,n.pct/100,full,fa,n.range);el.classList.toggle('done',full);
+  }
+  function renderVizSheet(){
+    var demo=S.charge&&S.charge.active?chargeNow():{pct:68,left:5,range:53};
+    $('vizPrev').innerHTML=vizHTML(vizStyle,demo.pct/100,demo.pct>=100,fmtClock(Date.now()+demo.left*36e5),demo.range);
+    $('vizList').innerHTML=VIZ.map(function(v,k){return '<button type="button" role="radio" class="vopt" data-v="'+(k+1)+'" aria-checked="'+(vizStyle===k+1)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+v.i+'</svg><b>'+v.n+'</b></button>';}).join('');
+  }
+  function closeViz(){$('vizWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden)document.body.classList.remove('lock');}
+  $('vizBtn').addEventListener('click',function(){renderVizSheet();renderPushSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
+  $('vizList').addEventListener('click',function(e){
+    var b=e.target.closest('[data-v]');if(!b)return;
+    vizStyle=Number(b.getAttribute('data-v'));try{localStorage.setItem('suivi-viz',String(vizStyle));}catch(err){}
+    vizKey='';renderVizSheet();renderCharge();
+  });
+  $('vizOk').addEventListener('click',closeViz);
+  $('vizWrap').addEventListener('click',function(e){if(e.target===this)closeViz();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('vizWrap').hidden)closeViz();});
+
+  /* ---------- Charge history ---------- */
+  var LS_HIST='suivi-charges-cache-v1';
+  function normHist(id,d){
+    if(!d||typeof d!=='object')return null;
+    var pa=Number(d.plugAt),ea=Number(d.endAt),pp=Number(d.plugPct),ep=Number(d.endPct);
+    if(!(pa>0&&ea>=pa&&isFinite(pp)&&isFinite(ep)))return null;
+    return {id:String(id),plugAt:pa,endAt:ea,plugPct:pp,endPct:ep,kwhBatt:Number(d.kwhBatt)||0,kwhGrid:Number(d.kwhGrid)||0,fromCharger:d.fromCharger===true,power:Number(d.power)||0};
+  }
+  function subscribeHist(){
+    try{
+      S.db.collection('charges').onSnapshot(function(snap){
+        S.chServer=snap.docs.map(function(d){return normHist(d.id,d.data());}).filter(Boolean);
+        if(!snap.metadata.fromCache)lsSet(LS_HIST,snap.docs.map(function(d){return {id:d.id,data:d.data()};}));
+        rebuild();if(!$('histWrap').hidden)renderHist();
+      },function(){});
+    }catch(e){}
+  }
+  var histOpen=null;
+  function renderHist(){
+    var list=S.hist,now=new Date(),ym=now.getFullYear()*12+now.getMonth();
+    var month=list.filter(function(h){var d=new Date(h.endAt);return d.getFullYear()*12+d.getMonth()===ym;});
+    var kwh=month.reduce(function(t,h){return t+h.kwhGrid;},0),km=month.reduce(function(t,h){return t+h.kwhBatt/KWH_KM;},0);
+    $('histSum').innerHTML='<div><b>'+month.length+'</b><span>charge'+(month.length>1?'s':'')+' ce mois</span></div><div><b>'+esc(nf1.format(kwh))+'</b><span>kWh ce mois</span></div><div><b>≈ '+esc(nf0.format(km))+'</b><span>km ce mois</span></div>';
+    $('histCopy').hidden=!list.length;
+    if(!list.length){$('histList').innerHTML='<p class="hnone">Aucune charge terminée pour l’instant.</p>';return;}
+    $('histList').innerHTML=list.map(function(h){
+      var d=new Date(h.endAt),day=d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});day=day.charAt(0).toUpperCase()+day.slice(1);
+      var pd=new Date(h.plugAt),t1=pad(pd.getHours())+':'+pad(pd.getMinutes()),t2=pad(d.getHours())+':'+pad(d.getMinutes());
+      return '<div class="hrow'+(S.pending[h.id]?' pend':'')+'"><button type="button" class="hmain" data-id="'+esc(h.id)+'" aria-expanded="'+(histOpen===h.id)+'">'+
+        '<span class="hl1"><b>'+esc(day)+'</b><em>'+Math.round(h.plugPct)+' → '+Math.round(h.endPct)+' %</em></span>'+
+        '<span class="hbar"><i style="left:0;width:'+h.plugPct+'%;background:#1F4A33"></i><i style="left:'+h.plugPct+'%;width:'+Math.max(0,h.endPct-h.plugPct)+'%;background:#4ADE80"></i></span>'+
+        '<span class="hl2">'+t1+' → '+t2+' · '+fmtDur((h.endAt-h.plugAt)/36e5)+' · '+esc(nf1.format(h.kwhGrid))+' kWh'+(h.fromCharger?' (borne)':'')+' · '+esc(nf1.format(h.power))+' kW'+(S.pending[h.id]?' · en attente d’envoi':'')+'</span></button>'+
+        '<div class="hdel"'+(histOpen===h.id?'':' hidden')+'><button type="button" class="btn danger" data-del="'+esc(h.id)+'">Supprimer cette charge</button></div></div>';
+    }).join('');
+  }
+  function closeHist(){$('histWrap').hidden=true;histOpen=null;if($('sheetWrap').hidden&&$('pickWrap').hidden&&$('vizWrap').hidden)document.body.classList.remove('lock');}
+  $('histBtn').addEventListener('click',function(){histOpen=null;renderHist();$('histWrap').hidden=false;document.body.classList.add('lock');});
+  $('histClose').addEventListener('click',closeHist);
+  $('histWrap').addEventListener('click',function(e){if(e.target===this)closeHist();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('histWrap').hidden)closeHist();});
+  $('histList').addEventListener('click',function(e){
+    var del=e.target.closest('[data-del]');
+    if(del){
+      if(del.getAttribute('data-armed')!=='1'){del.setAttribute('data-armed','1');del.classList.add('armed');del.textContent='Confirmer la suppression';return;}
+      var id=del.getAttribute('data-del');histOpen=null;queue({op:'delete',col:'charges',id:id});renderHist();return;
+    }
+    var m=e.target.closest('.hmain');if(!m)return;
+    var id2=m.getAttribute('data-id');histOpen=histOpen===id2?null:id2;renderHist();
+  });
+  $('histCopy').addEventListener('click',function(){
+    var lines=['Date;Branché;Débranché;% début;% fin;kWh batterie;kWh borne;Puissance kW'];
+    S.hist.forEach(function(h){var a=new Date(h.plugAt),b=new Date(h.endAt);
+      lines.push(b.getFullYear()+'-'+pad(b.getMonth()+1)+'-'+pad(b.getDate())+';'+pad(a.getHours())+':'+pad(a.getMinutes())+';'+pad(b.getHours())+':'+pad(b.getMinutes())+';'+Math.round(h.plugPct)+';'+Math.round(h.endPct)+';'+String(h.kwhBatt).replace('.',',')+';'+String(h.kwhGrid).replace('.',',')+';'+String(h.power).replace('.',','));});
+    var btn=this,done=function(t){btn.textContent=t;setTimeout(function(){btn.textContent='Copier';},2000);};
+    try{navigator.clipboard.writeText(lines.join('\n')).then(function(){done('Copié');},function(){done('Copie impossible');});}catch(err){done('Copie impossible');}
+  });
+
+  /* ---------- Backup: export everything as text, import it on another device or in the installed app ---------- */
+  function exportData(){
+    return JSON.stringify({app:'suivi-energie',v:1,exportedAt:new Date().toISOString(),
+      pleins:S.entries.map(function(e){return {id:e.id,data:{date:e.date,type:e.type,qty:e.qty,unit:e.unit,total:e.total,note:e.note,createdAt:e.createdAt,km:e.km,full:e.full}};}),
+      charges:S.hist.map(function(h){return {id:h.id,data:{plugAt:h.plugAt,endAt:h.endAt,plugPct:h.plugPct,endPct:h.endPct,kwhBatt:h.kwhBatt,kwhGrid:h.kwhGrid,fromCharger:h.fromCharger,power:h.power}};}),
+      charge:S.charge,viz:vizStyle});
+  }
+  $('expBtn').addEventListener('click',function(){
+    var txt=exportData(),msg=$('bakMsg'),n=S.entries.length,h=S.hist.length;
+    var ok=function(){msg.textContent='Copié : '+n+' plein'+(n>1?'s':'')+' et '+h+' charge'+(h>1?'s':'')+'. Colle-le dans « Importer » sur l’autre appli.';};
+    try{navigator.clipboard.writeText(txt).then(ok,function(){msg.textContent='Copie impossible ici.';});}catch(e){msg.textContent='Copie impossible ici.';}
+  });
+  $('impBtn').addEventListener('click',function(){var b=$('impBox');b.hidden=!b.hidden;$('bakMsg').textContent='';if(!b.hidden)$('impTxt').focus();});
+  $('impOk').addEventListener('click',function(){
+    var msg=$('bakMsg'),o;
+    try{o=JSON.parse($('impTxt').value.trim());}catch(e){o=null;}
+    if(!o||o.app!=='suivi-energie'){msg.textContent='Ce texte n’est pas une sauvegarde de l’appli. Recopie-le avec « Exporter ».';return;}
+    var ops=[],np=0,nh=0;
+    (Array.isArray(o.pleins)?o.pleins:[]).forEach(function(d){if(d&&typeof d.id==='string'&&norm(d.id,d.data)){ops.push({op:'set',id:d.id,data:d.data});np++;}});
+    (Array.isArray(o.charges)?o.charges:[]).forEach(function(d){if(d&&typeof d.id==='string'&&normHist(d.id,d.data)){ops.push({op:'set',col:'charges',id:d.id,data:d.data});nh++;}});
+    var ids={};ops.forEach(function(op){ids[op.id]=true;});
+    S.outbox=S.outbox.filter(function(op){return !ids[op.id];}).concat(ops);lsSet(LS_OUT,S.outbox);
+    if(o.charge&&typeof o.charge==='object'&&!S.charge.active){var keep=S.charge.eff;S.charge=normCharge(o.charge);if(!S.charge.eff&&keep)S.charge.eff=keep;saveCharge();}
+    var vz=Number(o.viz);if(vz>=1&&vz<=6){vizStyle=vz;try{localStorage.setItem('suivi-viz',String(vz));}catch(e){}vizKey='';}
+    rebuild();render();refreshStatus();flush();renderVizSheet();
+    $('impTxt').value='';$('impBox').hidden=true;
+    msg.textContent=np+' plein'+(np>1?'s':'')+' et '+nh+' charge'+(nh>1?'s':'')+' importés.';
+  });
+
+  /* ---------- Lock-screen notifications during a charge (installed app only), sent by ACI LOG's push service ---------- */
+  var PUSH_API='https://aci-log.netlify.app/api/push';
+  var pushSub=lsGet('energie-push-sub'),pushDirty=false,pushTimer=null;
+  function pushId(){var id=lsGet('energie-push-id');if(typeof id!=='string'){id='energie-'+Math.random().toString(36).slice(2,12)+Date.now().toString(36).slice(-4);lsSet('energie-push-id',id);}return id;}
+  function isInstalled(){return navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);}
+  function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;}
+  function b64u(str){var p='='.repeat((4-str.length%4)%4),b=atob((str+p).replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return a;}
+  function plainDur(h){return fmtDur(h).replace(/ /g,' ');}
+  function chargeItems(){
+    var c=S.charge;if(!c||!c.active)return [];
+    var now=Date.now(),fullAt=c.startAt+hoursToFull(c.startPct,c.power)*36e5;if(fullAt<=now+60e3)return [];
+    var tag='ch-'+Math.round(c.startAt/1000).toString(36)+'-'+Math.round(c.updatedAt/1000).toString(36)+'-',items=[],step=30*60e3;
+    var hmFull=fmtClock(fullAt);
+    function at(t){var p=Math.floor(pctAfter(c.startPct,c.power,(t-c.startAt)/36e5));return {at:t,title:'⚡ Charge · '+p+' %',body:'Plein vers '+hmFull+' · encore '+plainDur((fullAt-t)/36e5),tag:tag+Math.round(t/6e4)};}
+    items.push(at(now));
+    for(var t=Math.ceil((now+10*6e4)/step)*step;t<fullAt-5*6e4&&items.length<55;t+=step)items.push(at(t));
+    var d=new Date(fullAt);
+    items.push({at:fullAt,title:'✅ Charge terminée · 100 %',body:'Batterie pleine depuis '+pad(d.getHours())+':'+pad(d.getMinutes())+'. Pense à débrancher et à appuyer sur « Terminer ».',tag:tag+'full'});
+    return items;
+  }
+  async function sendSchedule(test){
+    if(!pushSub)return;
+    var body={id:pushId(),subscription:pushSub,items:chargeItems()};
+    if(test)body.test={title:'⚡ Suivi énergie',body:'Les notifications de charge sont actives sur cet iPhone.'};
+    try{var r=await fetch(PUSH_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});pushDirty=!r.ok;return r.ok;}
+    catch(e){pushDirty=true;return false;}
+  }
+  function schedulePush(){if(!pushSub)return;clearTimeout(pushTimer);pushTimer=setTimeout(function(){sendSchedule(false);},800);}
+  window.addEventListener('online',function(){if(pushDirty)sendSchedule(false);});
+  function renderPushSec(){
+    var sec=$('pushSec'),note=$('pushNote'),btn=$('pushBtn');
+    if(!window.STANDALONE){sec.hidden=true;return;}
+    sec.hidden=false;btn.hidden=false;
+    if(!isInstalled()){note.textContent='Ajoute d’abord l’appli à l’écran d’accueil (Share › Add to Home Screen), puis ouvre-la depuis son icône.';btn.hidden=true;return;}
+    if(!pushSupported()){note.textContent='Notifications indisponibles : il faut iOS 16.4 ou plus récent.';btn.hidden=true;return;}
+    if(pushSub&&Notification.permission==='granted'){note.textContent='Activées. Pendant une charge : une notification tout de suite, puis toutes les 30 min avec le % et l’heure de fin, et une quand c’est plein.';btn.textContent='Envoyer une notification test';}
+    else{note.textContent='Pendant une charge, le % et l’heure de fin s’affichent sur l’écran verrouillé, toutes les 30 min.';btn.textContent='Activer les notifications';}
+  }
+  $('pushBtn').addEventListener('click',function(){
+    var note=$('pushNote'),btn=$('pushBtn');
+    if(pushSub&&Notification.permission==='granted'){btn.disabled=true;sendSchedule(true).then(function(ok){btn.disabled=false;note.textContent=ok?'Test envoyé : la notification arrive dans quelques secondes.':'Envoi impossible pour le moment. Vérifie ta connexion.';});return;}
+    var perm;try{perm=Notification.requestPermission();}catch(e){perm=Promise.resolve('denied');}
+    btn.disabled=true;note.textContent='Activation…';
+    Promise.resolve(perm).then(function(p){
+      if(p!=='granted')throw new Error('denied');
+      return Promise.all([navigator.serviceWorker.ready,fetch(PUSH_API+'?key').then(function(r){return r.json();})]);
+    }).then(function(res){
+      var reg=res[0],key=res[1]&&res[1].publicKey;
+      return reg.pushManager.getSubscription().then(function(sub){return sub||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});});
+    }).then(function(sub){
+      pushSub=JSON.parse(JSON.stringify(sub));lsSet('energie-push-sub',pushSub);
+      return sendSchedule(true);
+    }).then(function(){btn.disabled=false;renderPushSec();})
+    .catch(function(e){btn.disabled=false;note.textContent=(e&&e.message==='denied')?'Notifications refusées. Tu peux les autoriser dans Settings › Notifications › Énergie.':'Activation impossible pour le moment. Vérifie ta connexion et réessaie.';});
+  });
+  if(window.STANDALONE&&'serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});}catch(e){}}
+
+  function showTab(t){
+    var ch=t==='charge';
+    $('tabDep').setAttribute('aria-selected',String(!ch));$('tabCh').setAttribute('aria-selected',String(ch));
+    $('viewDep').hidden=ch;$('viewCh').hidden=!ch;$('vizBtn').hidden=false;$('histBtn').hidden=!ch;
+    $('addBtn').hidden=ch||!S.canWrite;
+    try{localStorage.setItem('suivi-tab',ch?'charge':'dep');}catch(e){}
+    if(ch)renderCharge();
+  }
+  $('tabDep').addEventListener('click',function(){showTab('dep');window.scrollTo(0,0);});
+  $('tabCh').addEventListener('click',function(){showTab('charge');window.scrollTo(0,0);});
+  setInterval(function(){if(S.charge&&S.charge.active)renderCharge();},30000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)renderCharge();});
+
+  function renderYearTotal(a){
+    var f=a.tot.fuel,e=a.tot.elec;
+    $('ytotCap').textContent='Total '+S.year;
+    $('ytotAmt').textContent=xpf(f.t+e.t);
+    $('yFuel').textContent=xpf(f.t);$('yFuelQ').textContent=nf1.format(f.q)+' L';
+    $('yElec').textContent=xpf(e.t);$('yElecQ').textContent=nf1.format(e.q)+' kWh';
+    $('monthsHint').textContent='Total '+S.year+' · '+xpf(f.t+e.t);
+  }
+
+  function renderRecent(){
+    var list=S.entries.slice().sort(function(a,b){return b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt);});
+    var n=list.length;
+    $('recentCount').textContent=n?'Dernier : '+dateLabel(list[0].date):'';
+    var shown=list.slice(0,S.recentN);
+    $('recentList').innerHTML=shown.length?shown.map(function(e){
+      var y=e.date.slice(0,4)!==String(NOW_Y)?' '+e.date.slice(0,4):'';
+      var u=T[e.type].unit;
+      return '<button type="button" class="entry" data-id="'+esc(e.id)+'" style="--c:var(--'+e.type+')" aria-label="'+esc('Modifier : '+T[e.type].label+', '+dateLabel(e.date)+y+', '+xpf(e.total))+'"><span class="dot"></span><span class="einfo"><b>'+esc(T[e.type].label+' · '+dateLabel(e.date)+y)+'</b><span>'+esc(nf2.format(e.qty)+' '+u+' · '+nf1.format(e.unit)+' XPF/'+u+(e.km?' · '+nf0.format(e.km)+' km':'')+(e.full?' · Plein complet':'')+(e.note?' · '+e.note:'')+(S.pending[e.id]?' · en attente d\u2019envoi':''))+'</span></span><span class="etot">'+esc(xpf(e.total))+'</span></button>';
+    }).join(''):'<p class="none">Aucun plein enregistré.</p>';
+    $('moreBtn').hidden=n<=S.recentN;
+  }
+
+  var CHEV='<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+  function detail(m,i){
+    if(!m.items.length)return '<div class="mdetail" id="md'+i+'"><p class="none">Aucun plein en '+MONTHS[i]+' '+S.year+'.</p></div>';
+    function sub(k){var b=m[k];return '<div class="subt" style="--c:var(--'+k+')"><span class="eyebrow">'+T[k].label+'</span><b>'+esc(xpf(b.t))+'</b><span>'+esc(nf1.format(b.q))+' '+T[k].unit+(b.q>0?' · '+esc(nf1.format(b.t/b.q))+' XPF/'+T[k].unit:'')+'</span></div>';}
+    var items=m.items.map(function(e){
+      return '<button type="button" class="entry" data-id="'+esc(e.id)+'" style="--c:var(--'+e.type+')" aria-label="Modifier : '+esc(T[e.type].label+', '+dateLabel(e.date)+', '+xpf(e.total))+'"><span class="dot"></span><span class="einfo"><b>'+esc(dateLabel(e.date))+'</b><span>'+esc(nf2.format(e.qty))+' '+T[e.type].unit+' · '+esc(nf1.format(e.unit))+' XPF/'+T[e.type].unit+(e.note?' · '+esc(e.note):'')+'</span></span><span class="etot">'+esc(xpf(e.total))+'</span></button>';
+    }).join('');
+    return '<div class="mdetail" id="md'+i+'"><div class="subtots">'+sub('elec')+sub('fuel')+'</div>'+items+'</div>';
+  }
+
+  function renderMonths(a){
+    var max=1;a.months.forEach(function(m){max=Math.max(max,m.fuel.t+m.elec.t);});
+    var html=a.months.map(function(m,i){
+      var t=m.fuel.t+m.elec.t,open=S.open.has(i);
+      var fill='';
+      if(t>0){
+        fill='<span class="mfill" style="width:'+(t/max*100).toFixed(2)+'%">'+
+          (m.elec.t>0?'<span class="seg" style="flex-grow:'+m.elec.t+';--c:var(--elec)"></span>':'')+
+          (m.fuel.t>0?'<span class="seg" style="flex-grow:'+m.fuel.t+';--c:var(--fuel)"></span>':'')+'</span>';
+      }
+      var parts=[];if(m.elec.q>0)parts.push(nf1.format(m.elec.q)+'\u00a0kWh');if(m.fuel.q>0)parts.push(nf1.format(m.fuel.q)+'\u00a0L');
+      var sub=parts.join(' · ');
+      return '<li class="month'+(t>0?'':' empty')+'"><button type="button" class="mrow" data-m="'+i+'" aria-expanded="'+open+'" aria-controls="md'+i+'"><span class="mname">'+MSHORT[i]+'</span><span class="mbar">'+fill+'</span><span class="mtot">'+esc(nf0.format(Math.round(t)))+'<small>XPF</small></span>'+CHEV+(sub?'<span class="msub">'+esc(sub)+'</span>':'')+'</button>'+(open?detail(m,i):'')+'</li>';
+    }).join('');
+    $('monthList').innerHTML=html;
+  }
+
+  function yearBounds(){
+    var lo=NOW_Y,hi=NOW_Y;
+    S.entries.forEach(function(e){var y=Number(e.date.slice(0,4));if(y<lo)lo=y;if(y>hi)hi=y;});
+    return [lo,hi];
+  }
+
+  function render(){
+    var b=yearBounds();
+    if(S.year<b[0])S.year=b[0];if(S.year>b[1])S.year=b[1];
+    $('yearLabel').textContent=S.year;
+    $('prevYear').disabled=S.year<=b[0];
+    $('nextYear').disabled=S.year>=b[1];
+    var a=aggregate(S.year);
+    renderHero();renderKm();renderCharge();renderRecent();renderMonths(a);renderYearTotal(a);
+    if(!$('histWrap').hidden)renderHist();
+  }
+
+  function defaultOpen(){
+    S.open=new Set();
+    if(S.year===NOW_Y){S.open.add(NOW_M);return;}
+    var a=aggregate(S.year);
+    for(var i=11;i>=0;i--){if(a.months[i].items.length){S.open.add(i);return;}}
+  }
+
+  function showStatus(msg,kind){
+    var s=$('status');
+    if(!msg){s.hidden=true;s.textContent='';return;}
+    s.hidden=false;s.className='status'+(kind==='warn'?' warn':'');s.textContent=msg;
+  }
+  function setStatus(msg,kind){S.baseMsg=msg||'';S.baseKind=kind||'';refreshStatus();}
+  function isOffline(){return navigator.onLine===false;}
+  function refreshStatus(){
+    if(S.readOnly)return showStatus('Lecture seule : tu peux consulter les chiffres mais pas ajouter de plein.','info');
+    var n=S.outbox.length;
+    if(n)return showStatus((isOffline()?'Hors connexion · ':'')+n+' modification'+(n>1?'s':'')+' en attente d’envoi','warn');
+    if(isOffline()&&!window.STANDALONE)return showStatus('Hors connexion · tes changements seront envoyés au retour du réseau','info');
+    showStatus(S.baseMsg,S.baseKind);
+  }
+
+  /* ---------- Offline: changes go to an outbox kept on this phone, then to the shared store when it answers ---------- */
+  var LS_OUT='suivi-outbox-v1',LS_CACHE='suivi-cache-v1';
+  function lsGet(k){try{var v=localStorage.getItem(k);return v?JSON.parse(v):null;}catch(e){return null;}}
+  function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+  function newId(){return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+  function rebuild(){
+    var m={},h={};
+    S.server.forEach(function(e){m[e.id]=e;});
+    S.chServer.forEach(function(e){h[e.id]=e;});
+    S.outbox.forEach(function(op){
+      var hist=op.col==='charges',t=hist?h:m;
+      if(op.op==='set'){var n=hist?normHist(op.id,op.data):norm(op.id,op.data);if(n)t[op.id]=n;}else delete t[op.id];
+    });
+    S.entries=Object.keys(m).map(function(k){return m[k];});
+    S.hist=Object.keys(h).map(function(k){return h[k];}).sort(function(a,b){return b.endAt-a.endAt;});
+    S.pending={};S.outbox.forEach(function(op){S.pending[op.id]=true;});
+  }
+  function queue(op){
+    S.outbox=S.outbox.filter(function(o){return o.id!==op.id;});
+    S.outbox.push(op);lsSet(LS_OUT,S.outbox);
+    rebuild();render();refreshStatus();flush();
+  }
+  var flushing=false,retryTimer=null;
+  async function flush(){
+    if(flushing||!S.col||!S.outbox.length||S.readOnly)return;
+    flushing=true;clearTimeout(retryTimer);
+    try{
+      while(S.outbox.length){
+        var op=S.outbox[0];
+        try{
+          var ref=(op.col==='charges'?S.db.collection('charges'):S.col).doc(op.id);
+          if(op.op==='set')await ref.set(op.data);else await ref.delete();
+        }catch(e){
+          var c=e&&e.code;
+          if(c==='invalid_argument')setReadOnly();
+          else if(c==='quota_exceeded')setStatus('Le stockage est plein : supprime d’anciens pleins pour en ajouter.','warn');
+          else retryTimer=setTimeout(flush,20000);
+          break;
+        }
+        S.outbox=S.outbox.filter(function(o){return o!==op;});lsSet(LS_OUT,S.outbox);
+        if(op.col==='charges'){
+          S.chServer=S.chServer.filter(function(e){return e.id!==op.id;});
+          if(op.op==='set'){var hn=normHist(op.id,op.data);if(hn)S.chServer.push(hn);}
+        }else{
+          S.server=S.server.filter(function(e){return e.id!==op.id;});
+          if(op.op==='set'){var n=norm(op.id,op.data);if(n)S.server.push(n);}
+        }
+      }
+    }finally{flushing=false;rebuild();render();refreshStatus();}
+  }
+  window.addEventListener('online',function(){refreshStatus();flush();});
+  window.addEventListener('offline',refreshStatus);
+
+  /* ---------- Sheet ---------- */
+  function lastUnit(type){
+    var best=null;
+    S.entries.forEach(function(e){if(e.type===type&&(!best||e.date>best.date||(e.date===best.date&&e.createdAt>best.createdAt)))best=e;});
+    return best?best.unit:NaN;
+  }
+
+  function setType(t,prefill){
+    S.type=t;
+    $('tpElec').setAttribute('aria-checked',String(t==='elec'));
+    $('tpFuel').setAttribute('aria-checked',String(t==='fuel'));
+    $('sheet').style.setProperty('--c','var(--'+t+')');
+    $('qtyLabel').textContent=T[t].qty;
+    $('unitLabel').textContent=T[t].price;
+    $('fQty').placeholder=T[t].qtyPh;$('fUnit').placeholder=T[t].unitPh;$('fTotal').placeholder=T[t].totPh;
+    $('hint').textContent='Remplis '+T[t].priceWord+' ou le montant total : l’autre se calcule tout seul.';
+    if(prefill&&!S.unitTouched){
+      var u=lastUnit(t);
+      $('fUnit').value=isFinite(u)?fmtIn(u):'';
+      S.lastEdited='unit';
+      if(isFinite(u))recalc('unit');else if(!isFinite(parseNum($('fTotal').value)))$('fTotal').value='';
+    }
+  }
+
+  function recalc(src){
+    if(src==='unit'||src==='total')S.lastEdited=src;
+    var q=parseNum($('fQty').value),u=parseNum($('fUnit').value),t=parseNum($('fTotal').value);
+    if(!(q>0))return;
+    if(S.lastEdited==='unit'){if(u>=0)$('fTotal').value=String(Math.round(q*u));}
+    else{if(t>0)$('fUnit').value=fmtIn(t/q);}
+  }
+
+  var delArmed=false;
+  function disarmDel(){delArmed=false;var d=$('delBtn');d.classList.remove('armed');d.textContent='Supprimer ce plein';}
+
+  function openSheet(entry){
+    S.editing=entry||null;
+    $('sheetTitle').textContent=entry?'Modifier':'Ajouter';
+    $('fDate').value=entry?entry.date:todayStr();
+    $('fQty').value=entry?fmtIn(entry.qty):'';
+    $('fUnit').value=entry?fmtIn(entry.unit):'';
+    $('fTotal').value=entry?String(Math.round(entry.total)):'';
+    $('fNote').value=entry?entry.note:'';
+    $('fKm').value=entry&&entry.km?String(entry.km):'';
+    $('fFull').checked=!!(entry&&entry.full);
+    $('kmField').hidden=!$('fFull').checked;
+    S.unitTouched=!!entry;S.lastEdited='unit';
+    setType(entry?entry.type:S.type,!entry);
+    $('delBtn').hidden=!entry;disarmDel();
+    $('fErr').textContent='';$('photoMsg').textContent='';
+    $('saveBtn').disabled=false;$('saveBtn').textContent='Enregistrer';
+    $('sheetWrap').hidden=false;document.body.classList.add('lock');
+    $('sheet').scrollTop=0;
+    (entry?$('fQty'):$(S.type==='elec'?'tpElec':'tpFuel')).focus({preventScroll:true});
+  }
+  function closeSheet(){$('sheetWrap').hidden=true;document.body.classList.remove('lock');S.editing=null;$('addBtn').focus({preventScroll:true});}
+
+  async function onSubmit(ev){
+    ev.preventDefault();
+    var err=$('fErr');err.textContent='';
+    var type=S.type,date=$('fDate').value;
+    var q=parseNum($('fQty').value),u=parseNum($('fUnit').value),t=parseNum($('fTotal').value);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.textContent='Choisis une date.';return;}
+    if(!(q>0)){err.textContent='Indique la quantité en '+(type==='elec'?'kWh':'litres')+'.';$('fQty').focus();return;}
+    if(S.lastEdited==='unit'&&u>=0)t=Math.round(q*u);
+    if(!(t>0)&&u>0)t=Math.round(q*u);
+    if(!(t>0)){err.textContent='Indique '+T[type].priceWord+' ou le montant total.';$('fUnit').focus();return;}
+    var unit=(S.lastEdited==='unit'&&u>0)?Math.round(u*100)/100:Math.round(t/q*100)/100;
+    var km=NaN,full=false;
+    {
+      full=$('fFull').checked;
+      if(full){km=parseNum($('fKm').value);if(!(km>0)){err.textContent='Indique le kilométrage du compteur.';$('fKm').focus();return;}}
+    }
+    var nowIso=new Date().toISOString();
+    var data={date:date,type:type,qty:Math.round(q*1000)/1000,unit:unit,total:Math.round(t),note:$('fNote').value.trim().slice(0,80),createdAt:(S.editing&&S.editing.createdAt)||nowIso,updatedAt:nowIso,km:km>0?Math.round(km):null,full:full};
+    var id=S.editing?S.editing.id:newId();
+    S.year=Number(date.slice(0,4));S.open.add(Number(date.slice(5,7))-1);
+    closeSheet();
+    queue({op:'set',id:id,data:data});
+  }
+
+  async function onDelete(){
+    if(!S.editing)return;
+    if(!delArmed){delArmed=true;var d=$('delBtn');d.classList.add('armed');d.textContent='Confirmer la suppression';return;}
+    var id=S.editing.id;
+    closeSheet();
+    queue({op:'delete',id:id});
+  }
+
+  function setReadOnly(){
+    S.readOnly=true;S.canWrite=false;$('addBtn').hidden=true;
+    refreshStatus();
+  }
+
+  /* ---------- Events ---------- */
+  $('addBtn').addEventListener('click',function(){openSheet(null);});
+  $('cancelBtn').addEventListener('click',closeSheet);
+  $('sheetWrap').addEventListener('click',function(e){if(e.target===this)closeSheet();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('sheetWrap').hidden)closeSheet();});
+  $('sheet').addEventListener('submit',onSubmit);
+  $('delBtn').addEventListener('click',onDelete);
+  $('tpElec').addEventListener('click',function(){setType('elec',!S.editing);});
+  $('tpFuel').addEventListener('click',function(){setType('fuel',!S.editing);});
+  $('fQty').addEventListener('input',function(){recalc('qty');});
+  $('fUnit').addEventListener('input',function(){S.unitTouched=true;recalc('unit');});
+  $('fTotal').addEventListener('input',function(){recalc('total');});
+  $('photoInput').addEventListener('change',function(){var f=this.files&&this.files[0];if(f)onPhoto(f);});
+  $('fFull').addEventListener('change',function(){var on=this.checked;$('kmField').hidden=!on;if(on)$('fKm').focus();});
+  document.querySelectorAll('.acc-head').forEach(function(h){
+    h.addEventListener('click',function(){
+      var open=h.getAttribute('aria-expanded')!=='true';
+      h.setAttribute('aria-expanded',String(open));
+      $(h.getAttribute('aria-controls')).hidden=!open;
+    });
+  });
+  $('recentList').addEventListener('click',function(e){
+    var en=e.target.closest('.entry');if(!en||!S.canWrite)return;
+    var id=en.getAttribute('data-id');
+    var found=S.entries.find(function(x){return x.id===id;});
+    if(found)openSheet(found);
+  });
+  $('moreBtn').addEventListener('click',function(){S.recentN+=10;renderRecent();});
+  document.querySelector('.seg-ctl').addEventListener('click',function(e){
+    var b=e.target.closest('button[data-win]');if(!b)return;
+    S.win=Number(b.getAttribute('data-win'));
+    try{localStorage.setItem('suivi-win',String(S.win));}catch(err){}
+    renderHero();renderKm();
+  });
+  $('prevYear').addEventListener('click',function(){S.year--;defaultOpen();render();});
+  $('nextYear').addEventListener('click',function(){S.year++;defaultOpen();render();});
+  $('monthList').addEventListener('click',function(e){
+    var en=e.target.closest('.entry');
+    if(en){
+      if(!S.canWrite)return;
+      var id=en.getAttribute('data-id');
+      var found=S.entries.find(function(x){return x.id===id;});
+      if(found)openSheet(found);
+      return;
+    }
+    var row=e.target.closest('.mrow');
+    if(row){var i=Number(row.getAttribute('data-m'));if(S.open.has(i))S.open.delete(i);else S.open.add(i);render();}
+  });
+
+  /* ---------- Data ---------- */
+  function goMemory(){
+    if(S.col)return;
+    S.memory=true;
+    setStatus('Sauvegarde en ligne indisponible ici : tes changements restent sur ce téléphone.','warn');
+  }
+
+  /* ---------- Photo: read a receipt, pump or charger screen with Claude and fill the form ---------- */
+  var SAMPLE=null,photoBusy=false;
+  function setupPhoto(c){
+    c.use('sample').then(function(s){
+      if(!s||typeof s.json!=='function')return;
+      Promise.resolve(typeof s.limits==='function'?s.limits():null).then(function(l){
+        if(!l||!l.images)return;
+        SAMPLE=s;$('photoBtn').hidden=false;$('chPhotoBtn').hidden=false;$('chPhotoBtn2').hidden=false;
+      }).catch(function(){});
+    }).catch(function(){});
+  }
+  function scanPrompt(){
+    return "Tu lis une photo liée au plein d'essence ou à la recharge électrique d'une voiture hybride rechargeable en Nouvelle-Calédonie (monnaie : XPF, aussi écrite F, F CFP ou CFP, sans décimales). "+
+      "La photo peut être un ticket de station-service, l'écran d'une pompe, l'écran d'une borne de recharge, une capture d'une appli de recharge ou le tableau de bord de la voiture.\n"+
+      "Nous sommes le "+todayStr()+". Si l'année n'apparaît pas, prends l'année la plus récente qui ne dépasse pas cette date.\n"+
+      "Réponds uniquement avec un objet JSON de cette forme :\n"+
+      '{"type":"fuel" ou "elec" ou null,"date":"AAAA-MM-JJ" ou null,"quantity":nombre ou null,"unit_price":nombre ou null,"total":nombre ou null,"odometer_km":nombre ou null,"place":"texte court" ou null}\n'+
+      "- type : fuel pour de l'essence ou du gazole en litres, elec pour une recharge en kWh.\n"+
+      "- quantity : litres pour fuel, kWh pour elec.\n"+
+      "- unit_price : prix par litre ou par kWh, en XPF.\n"+
+      "- total : montant payé, en XPF.\n"+
+      "- odometer_km : kilométrage total au compteur s'il est visible.\n"+
+      "- place : nom de la station ou de la borne s'il est visible.\n"+
+      "Nombres en JSON (point décimal, sans espace ni unité). Mets null pour tout ce qui n'est pas lisible. N'invente rien.";
+  }
+  async function prepImage(file){
+    try{
+      var bmp=await createImageBitmap(file);
+      var sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+      var cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*sc));cv.height=Math.max(1,Math.round(bmp.height*sc));
+      cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+      var blob=await new Promise(function(r){cv.toBlob(r,'image/jpeg',0.88);});
+      return blob||file;
+    }catch(e){return file;}
+  }
+  function scanNum(v){if(typeof v==='number')return isFinite(v)?v:NaN;return parseNum(v==null?'':String(v));}
+  function applyScan(r){
+    if(!r||typeof r!=='object')r={};
+    var type=(r.type==='fuel'||r.type==='elec')?r.type:S.type;
+    S.unitTouched=true;
+    setType(type,false);
+    if(typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date))$('fDate').value=r.date;
+    var q=scanNum(r.quantity),u=scanNum(r.unit_price),t=scanNum(r.total),km=scanNum(r.odometer_km);
+    if(q>0)$('fQty').value=fmtIn(q);
+    if(u>0)$('fUnit').value=fmtIn(u);
+    if(t>0){$('fTotal').value=String(Math.round(t));S.lastEdited='total';if(!(u>0)&&q>0)$('fUnit').value=fmtIn(t/q);}
+    else if(u>0){S.lastEdited='unit';if(q>0)$('fTotal').value=String(Math.round(q*u));}
+    if(km>0)$('fKm').value=String(Math.round(km));
+    if(typeof r.place==='string'&&r.place.trim()&&!$('fNote').value.trim())$('fNote').value=r.place.trim().slice(0,80);
+    return (q>0)||(u>0)||(t>0);
+  }
+  async function onPhoto(file){
+    if(!SAMPLE||photoBusy)return;
+    if(isOffline()){$('photoMsg').textContent='Pas de réseau : la lecture de photo a besoin d\u2019internet.';$('photoInput').value='';return;}
+    photoBusy=true;
+    var btn=$('photoBtn'),msg=$('photoMsg');
+    btn.setAttribute('aria-busy','true');$('photoLabel').textContent='Lecture de la photo…';msg.textContent='';
+    try{
+      var img=await prepImage(file);
+      var r=await SAMPLE.json(scanPrompt(),{images:[img]});
+      msg.textContent=applyScan(r)?'Rempli depuis la photo, vérifie les chiffres.':'Aucun montant lisible sur cette photo.';
+    }catch(e){
+      var c=e&&e.code;
+      if(c==='not_granted'||c==='sampling_disabled'||c==='not_declared'||c==='capability_disabled'||c==='capability_removed'||c==='images_unavailable'){SAMPLE=null;btn.hidden=true;}
+      else if(c==='image_rejected')msg.textContent='Cette photo ne passe pas. Essaie-en une autre.';
+      else if(c==='rate_limited')msg.textContent='Trop de demandes d’un coup. Réessaie dans un moment.';
+      else if(c==='session_expired')msg.textContent='Ta session a expiré. Reconnecte-toi à Claude.';
+      else if(c!=='cancelled')msg.textContent=isOffline()?'Pas de réseau : la lecture de photo a besoin d\u2019internet.':'Photo illisible. Essaie avec une photo plus nette.';
+    }finally{
+      photoBusy=false;btn.removeAttribute('aria-busy');$('photoLabel').textContent='Remplir avec une photo';$('photoInput').value='';
+    }
+  }
+
+  function chargePrompt(){
+    return "Tu lis une photo prise pendant la recharge d'une voiture hybride rechargeable BYD Shark 6 (batterie de 29,58 kWh). "+
+      "La photo peut être le tableau de bord ou l'écran central de la voiture, l'écran d'une borne ou d'un chargeur, ou une capture d'appli de recharge.\n"+
+      "Réponds uniquement avec un objet JSON de cette forme :\n"+
+      '{"battery_pct":nombre ou null,"power_kw":nombre ou null,"minutes_to_full":nombre ou null,"kwh_delivered":nombre ou null}\n'+
+      "- battery_pct : niveau de la batterie affiché, en %.\n"+
+      "- power_kw : puissance de charge en kW. Si seuls la tension et le courant sont affichés, calcule volts × ampères / 1000.\n"+
+      "- minutes_to_full : temps restant avant la fin de la charge, en minutes.\n"+
+      "- kwh_delivered : énergie déjà chargée pendant cette recharge, en kWh.\n"+
+      "Nombres en JSON (point décimal, sans unité). Mets null pour tout ce qui n'est pas lisible. N'invente rien.";
+  }
+  function applyChargeScan(r){
+    if(!r||typeof r!=='object')r={};
+    var pct=scanNum(r.battery_pct),pw=scanNum(r.power_kw),mins=scanNum(r.minutes_to_full),kwh=scanNum(r.kwh_delivered),got=[];
+    if(!(pct>0&&pct<=100))pct=NaN;else pct=Math.max(FLOOR,Math.round(pct));
+    if(pct<100&&mins>0&&pw>0&&pw<40){var ef=((100-pct)/100*BATT)/(mins/60)/pw;if(ef>=0.8&&ef<=1)S.charge.eff=Math.round(ef*1000)/1000;}
+    if(!(pw>0)&&pct<100&&mins>0)pw=((100-pct)/100*BATT)/(mins/60)/acEff();
+    if(pw>0)pw=Math.min(60,Math.max(0.5,Math.round(pw*10)/10));else pw=NaN;
+    var c=S.charge;
+    if(c.active){
+      if(pct>0){c.startPct=pct;c.startAt=Date.now();c.plugPct=Math.min(c.plugPct,pct);}
+      else if(pw>0){var n=chargeNow();c.startPct=Math.max(FLOOR,n.pct);c.startAt=Date.now();}
+      if(kwh>0){c.kwhSeen=Math.round(kwh*10)/10;got.push(nf1.format(c.kwhSeen)+' kWh chargés');}
+    }else if(pct>0){$('chPct').value=pct;}
+    if(pct>0)got.unshift(pct+' %');
+    if(pw>0){c.power=pw;got.push(nf1.format(pw)+' kW');}
+    if(got.length){saveCharge();setFold(c.active?'foldLive':'foldSetup',true);}
+    return got;
+  }
+  async function onChargePhoto(file){
+    if(!SAMPLE||photoBusy)return;
+    var btns=[$('chPhotoBtn'),$('chPhotoBtn2')],msg=$('chPhotoMsg');
+    function clearInputs(){$('chPhotoInput').value='';$('chPhotoInput2').value='';}
+    if(isOffline()){msg.textContent='Pas de réseau : la lecture de photo a besoin d’internet.';clearInputs();return;}
+    photoBusy=true;btns.forEach(function(b){b.setAttribute('aria-busy','true');});msg.textContent='Lecture de la photo…';
+    try{
+      var img=await prepImage(file);
+      var got=applyChargeScan(await SAMPLE.json(chargePrompt(),{images:[img]}));
+      msg.textContent=got.length?'Lu sur la photo : '+got.join(' · '):'Rien de lisible sur cette photo.';
+    }catch(e){
+      var code=e&&e.code;
+      if(code==='not_granted'||code==='sampling_disabled'||code==='not_declared'||code==='capability_disabled'||code==='capability_removed'||code==='images_unavailable'){SAMPLE=null;msg.textContent='';btns.forEach(function(b){b.hidden=true;});$('photoBtn').hidden=true;}
+      else if(code==='image_rejected')msg.textContent='Cette photo ne passe pas. Essaie-en une autre.';
+      else if(code==='rate_limited')msg.textContent='Trop de demandes d’un coup. Réessaie dans un moment.';
+      else if(code==='session_expired')msg.textContent='Ta session a expiré. Reconnecte-toi à Claude.';
+      else if(code!=='cancelled')msg.textContent=isOffline()?'Pas de réseau : la lecture de photo a besoin d’internet.':'Photo illisible. Essaie avec une photo plus nette.';
+    }finally{
+      photoBusy=false;btns.forEach(function(b){b.removeAttribute('aria-busy');});clearInputs();
+    }
+  }
+  ['chPhotoInput','chPhotoInput2'].forEach(function(id){$(id).addEventListener('change',function(){var f=this.files&&this.files[0];if(f)onChargePhoto(f);});});
+
+  function connect(c){
+    setupPhoto(c);
+    if(!S.entries.length)setStatus('Chargement de tes pleins…','info');
+    c.use('db').then(function(db){
+      if(!db){goMemory();return;}
+      S.col=db.collection('pleins');
+      S.db=db;subscribeCharge();subscribeHist();
+      var timer=setTimeout(function(){
+        setStatus(S.entries.length?'Pas de connexion : tu vois les derniers chiffres gardés sur ce téléphone.':'Tes données ne répondent pas encore. Vérifie ta connexion.','warn');
+      },10000);
+      S.col.onSnapshot(function(snap){
+        S.server=snap.docs.map(function(d){return norm(d.id,d.data());}).filter(Boolean);
+        if(!snap.metadata.fromCache){
+          clearTimeout(timer);setStatus('');
+          lsSet(LS_CACHE,snap.docs.map(function(d){return {id:d.id,data:d.data()};}));
+          flush();
+        }
+        if(S.first){S.first=false;defaultOpen();}
+        rebuild();render();
+      },function(e){
+        clearTimeout(timer);
+        setStatus(e&&e.code==='revoked'?'L’accès à tes données n’est plus disponible dans cet affichage.':'Impossible de charger tes pleins pour le moment. Rouvre la page un peu plus tard.','warn');
+      });
+      flush();
+    }).catch(goMemory);
+    c.use('user').then(function(u){
+      if(!u||typeof u.can!=='function')return;
+      Promise.resolve(u.can('data.write')).then(function(w){if(w===false)setReadOnly();}).catch(function(){});
+    }).catch(function(){});
+  }
+
+  S.outbox=(lsGet(LS_OUT)||[]).filter(function(o){return o&&typeof o.id==='string'&&(o.op==='delete'||(o.op==='set'&&o.data&&typeof o.data==='object'));});
+  S.server=(lsGet(LS_CACHE)||[]).map(function(d){return d&&norm(d.id,d.data);}).filter(Boolean);
+  S.chServer=(lsGet(LS_HIST)||[]).map(function(d){return d&&normHist(d.id,d.data);}).filter(Boolean);
+  S.charge=normCharge(lsGet(LS_CHARGE));
+  rebuild();
+  if(S.entries.length){S.first=false;defaultOpen();}
+  render();refreshStatus();
+  var savedTab='dep';try{savedTab=localStorage.getItem('suivi-tab')||'dep';}catch(e){}
+  showTab(savedTab);
+  var tries=0;
+  (function waitClaude(){
+    var c=window.claude;
+    if(c&&typeof c.use==='function'){connect(c);return;}
+    if(++tries<15){setTimeout(waitClaude,200);return;}
+    goMemory();
+  })();
+})();
+</script>
+</body>
+</html>

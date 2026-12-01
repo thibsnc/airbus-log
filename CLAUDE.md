@@ -57,3 +57,9 @@
   Keep the iCal event identical to the feed except the real times. The owner had the web Import Wizard (CSV) method
   and the "last file" card removed on 2026-10-26: do not bring them back unless he asks.
 - The owner writes in French and uses an iPhone set to English: give iOS labels in English.
+- `energie/` is a separate app (Suivi énergie Shark 6: fuel fill-ups, EV charging estimate, charge history), published by
+  the same workflow at https://thibsnc.github.io/airbus-log/energie/ (build-site.mjs copies the folder; ACI LOG's sw.js ignores
+  /energie/). It keeps its data on the phone (localStorage "energie-db-v1", same calls as Claude's artifact database) and is
+  also the Claude artifact https://claude.ai/artifact/3vfKQVx5bMSbScKbj84xWu (same file, real database there: run
+  `python3 scripts/energie_to_artifact.py` and publish the output). Charge notifications reuse /api/push on aci-log.netlify.app
+  with id "energie-…" (no function change, no [netlify] deploy needed). Changes to energie/ do not need bump.py or verify.py.

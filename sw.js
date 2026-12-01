@@ -49,6 +49,8 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.search || url.pathname.includes("/api/")) return;
+  // energie/ is a separate app with its own service worker: never answer it with ACI LOG's pages.
+  if (url.pathname.includes("/energie/")) return;
   const nav = req.mode === "navigate";
   e.respondWith((async () => {
     const c = await caches.open(CACHE);

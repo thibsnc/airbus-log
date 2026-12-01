@@ -44,6 +44,8 @@ async function encrypt(payload, password) {
 await mkdir(OUT, { recursive: true });
 for (const f of FILES) await cp(f, `${OUT}/${f}`);
 await cp("icons", `${OUT}/icons`, { recursive: true });
+// Separate app published alongside: Suivi énergie (fuel and charging log), https://thibsnc.github.io/airbus-log/energie/
+await cp("energie", `${OUT}/energie`, { recursive: true });
 
 // Trim: values pasted on a phone often carry a trailing newline or space.
 const ICS_URL = (process.env.ICS_URL || "").trim();
