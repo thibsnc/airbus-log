@@ -64,6 +64,8 @@
   `python3 scripts/energie_to_artifact.py` and publish the output). Charge notifications reuse /api/push on aci-log.netlify.app
   with id "energie-…" (no function change, no [netlify] deploy needed). Changes to energie/ do not need bump.py or verify.py; run `python3 scripts/energie_bump.py` once per change set
   to energie/index.html instead (version shown at the bottom of its Réglages, with "Mettre à jour" when version.json is newer).
+  A charge ends by itself at 100 % (or on Terminer): it goes to the charge history and to Dépenses as an electric fill-up
+  "Charge maison" with home:true (home price per kWh in Réglages, default 46 XPF); Dépenses splits Maison / Bornes / Essence.
 - Énergie mailbox (Claude → the owner's installed Énergie app, no Netlify): `energie/inbox.json` is published with the site and
   polled by the app (on open, when it comes back to the foreground, every minute). Each message is encrypted for the phone's
   own public key (ECDH P-256 + HKDF + AES-GCM), so the public file reveals nothing; `energie/box-keys.json` holds only public keys.

@@ -101,6 +101,18 @@ button{font:inherit;color:inherit}
 .big{font-family:var(--display);font-weight:600;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cur{font-size:13px;color:var(--muted);font-weight:500;letter-spacing:.1em}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+:root{--home:#4ADE80}
+.trio{grid-column:1 / -1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tile.sm{padding:12px 10px}
+.tile.sm .lab{font-size:10px;letter-spacing:.07em;gap:5px}
+.tile.sm .tile-head svg{width:14px;height:14px}
+.tile.sm .amt small{font-size:11px;margin-left:2px}
+.tile.sm .det{font-size:12px}
+.tile.sm .det b{font-size:14px}
+.leg{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:-2px}
+.leg span{white-space:nowrap}
+.leg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.leg b{color:var(--ink);font-weight:600;margin-left:3px;font-variant-numeric:tabular-nums}
 .tile{position:relative;border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 16px;background:#0F151C;display:grid;gap:2px;min-width:0}
 .tile::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--c)}
 .tile-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
@@ -499,24 +511,27 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         <span class="vs" id="avgVs" hidden></span>
       </div>
     </div>
+    <div class="leg" id="ringLeg"></div>
     <div class="split">
-      <div class="tile" style="--c:var(--elec)">
-        <div class="tile-head">
-          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>Électrique</span>
-          <span class="share" id="elecShare">0 %</span>
+      <div class="trio">
+        <div class="tile sm" style="--c:var(--home)">
+          <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Maison</span></div>
+          <div class="amt" id="homeAmt">0</div>
+          <div class="det"><b id="homeQty">0</b></div>
+          <div class="det" id="homeN"></div>
         </div>
-        <div class="amt" id="elecAmt">0<small>XPF/mois</small></div>
-        <div class="det"><b id="elecQty">0 kWh</b><span class="per"> / mois</span></div>
-        <div class="det" id="elecPrice">Prix moyen : —</div>
-      </div>
-      <div class="tile" style="--c:var(--fuel)">
-        <div class="tile-head">
-          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>Essence</span>
-          <span class="share" id="fuelShare">0 %</span>
+        <div class="tile sm" style="--c:var(--elec)">
+          <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>Bornes</span></div>
+          <div class="amt" id="pubAmt">0</div>
+          <div class="det"><b id="pubQty">0</b></div>
+          <div class="det" id="pubN"></div>
         </div>
-        <div class="amt" id="fuelAmt">0<small>XPF/mois</small></div>
-        <div class="det"><b id="fuelQty">0 L</b><span class="per"> / mois</span></div>
-        <div class="det" id="fuelPrice">Prix moyen : —</div>
+        <div class="tile sm" style="--c:var(--fuel)">
+          <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>Essence</span></div>
+          <div class="amt" id="fuelAmt">0</div>
+          <div class="det"><b id="fuelQty">0</b></div>
+          <div class="det" id="fuelN"></div>
+        </div>
       </div>
       <div class="tile wide" style="--c:#C9D3DD">
         <div class="tile-head">
@@ -795,17 +810,18 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(!type||!(qty>0)||!(total>=0)||typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date))return null;
     var unit=Number(d.unit);if(!(unit>=0))unit=total/qty;
     var km=Number(d.km);
-    return {id:String(id),type:type,qty:qty,total:total,unit:unit,date:d.date,note:typeof d.note==='string'?d.note.slice(0,80):'',createdAt:typeof d.createdAt==='string'?d.createdAt:'',km:km>0?km:null,full:d.full===true};
+    return {id:String(id),type:type,home:type==='elec'&&(d.home===true||d.note==='Charge maison'),qty:qty,total:total,unit:unit,date:d.date,note:typeof d.note==='string'?d.note.slice(0,80):'',createdAt:typeof d.createdAt==='string'?d.createdAt:'',km:km>0?km:null,full:d.full===true};
   }
 
   function aggregate(y){
-    var months=[];for(var i=0;i<12;i++)months.push({fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0},items:[]});
-    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0}};
+    var months=[];for(var i=0;i<12;i++)months.push({fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0},home:{q:0,t:0,n:0},items:[]});
+    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0},home:{q:0,t:0,n:0}};
     S.entries.forEach(function(e){
       if(Number(e.date.slice(0,4))!==y)return;
       var m=Number(e.date.slice(5,7))-1;if(m<0||m>11)return;
       var b=months[m][e.type];b.q+=e.qty;b.t+=e.total;b.n++;months[m].items.push(e);
       tot[e.type].q+=e.qty;tot[e.type].t+=e.total;tot[e.type].n++;
+      if(e.home){var hb=months[m].home;hb.q+=e.qty;hb.t+=e.total;hb.n++;tot.home.q+=e.qty;tot.home.t+=e.total;tot.home.n++;}
     });
     months.forEach(function(m){m.items.sort(function(a,b){return b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt);});});
     return {months:months,tot:tot};
@@ -822,6 +838,12 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     return out+'</svg>';
   }
 
+  function ring3(h,b,f){
+    var C=2*Math.PI*50,T3=h+b+f,parts=[[h,'var(--home)'],[b,'var(--elec)'],[f,'var(--fuel)']].filter(function(x){return x[0]>0;});
+    var out='<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" style="stroke:#1C2530" stroke-width="10"/>',off=0,gap=parts.length>1?2.5:0;
+    parts.forEach(function(x){var L=C*x[0]/T3;out+='<circle cx="60" cy="60" r="50" fill="none" style="stroke:'+x[1]+'" stroke-width="10" stroke-dasharray="'+Math.max(L-gap,1).toFixed(2)+' '+C.toFixed(2)+'" stroke-dashoffset="'+(-off).toFixed(2)+'"/>';off+=L;});
+    return out+'</svg>';
+  }
   function plural(n,one,many){return n+' '+(n>1?many:one);}
 
   /* Rolling average: the last N calendar months up to this one, divided by the months that have at least one entry */
@@ -829,10 +851,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var keys=[],y=NOW_Y,m=NOW_M,i;
     for(i=0;i<n;i++){keys.unshift(y+'-'+pad(m+1));m--;if(m<0){m=11;y--;}}
     var map={};keys.forEach(function(k){map[k]={has:false};});
-    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0}};
+    var tot={fuel:{q:0,t:0,n:0},elec:{q:0,t:0,n:0},home:{q:0,t:0,n:0}};
     S.entries.forEach(function(e){
       var b=map[e.date.slice(0,7)];if(!b)return;
       b.has=true;tot[e.type].q+=e.qty;tot[e.type].t+=e.total;tot[e.type].n++;
+      if(e.home){tot.home.q+=e.qty;tot.home.t+=e.total;tot.home.n++;}
     });
     var act=keys.filter(function(k){return map[k].has;});
     return {tot:tot,active:act.length,first:act[0],last:act[act.length-1]};
@@ -853,28 +876,25 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(avg){F=w.tot.fuel;E=w.tot.elec;cap='Moyenne / mois';cur='XPF / mois';}
     else if(MODE==='month'){var mo=aggregate(NOW_Y).months[NOW_M];F=mo.fuel;E=mo.elec;cap=new Date(NOW_Y,NOW_M,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});cur='XPF ce mois';}
     else{var yt=aggregate(NOW_Y).tot;F=yt.fuel;E=yt.elec;cap='Année '+NOW_Y;cur='XPF depuis janvier';}
-    var div=avg?(n||1):1,avgF=avg&&!n?0:F.t/div,avgE=avg&&!n?0:E.t/div,total=avgF+avgE;
-    var f={q:F.q,t:F.t,n:F.n},e={q:E.q,t:E.t,n:E.n};
+    var H=(avg?w.tot.home:(MODE==='month'?aggregate(NOW_Y).months[NOW_M].home:aggregate(NOW_Y).tot.home));
+    var B={q:Math.max(0,E.q-H.q),t:Math.max(0,E.t-H.t),n:Math.max(0,E.n-H.n)};
+    var div=avg?n:1,per=function(v){return div?v/div:0;};
+    var vH=per(H.t),vB=per(B.t),vF=per(F.t),total=vH+vB+vF;
     document.querySelectorAll('.seg-ctl button').forEach(function(b){b.setAttribute('aria-checked',String(Number(b.getAttribute('data-win'))===S.win));});
-    $('ring').innerHTML=ringSVG(avgF,avgE);
+    $('ring').innerHTML=ring3(vH,vB,vF);
     $('avgCap').textContent=cap.charAt(0).toUpperCase()+cap.slice(1);
     $('avgCur').textContent=cur;
     $('avgTotal').textContent=nf0.format(Math.round(total));
-    var unit=avg?'XPF/mois':'XPF';
-    $('fuelAmt').innerHTML=esc(nf0.format(Math.round(avgF)))+'<small>'+unit+'</small>';
-    $('elecAmt').innerHTML=esc(nf0.format(Math.round(avgE)))+'<small>'+unit+'</small>';
-    $('fuelQty').textContent=nf1.format(avg?(n?f.q/n:0):f.q)+' L';
-    $('elecQty').textContent=nf1.format(avg?(n?e.q/n:0):e.q)+' kWh';
-    document.querySelectorAll('#viewDep .det .per').forEach(function(x){x.hidden=!avg;});
-    if(avg){
-      $('fuelPrice').textContent='Prix moyen : '+(f.q>0?nf0.format(f.t/f.q)+' XPF/L':'—');
-      $('elecPrice').textContent='Prix moyen : '+(e.q>0?nf1.format(e.t/e.q)+' XPF/kWh':'—');
-    }else{
-      $('fuelPrice').textContent=plural(f.n,'plein','pleins')+(f.q>0?' · '+nf0.format(f.t/f.q)+' XPF/L':'');
-      $('elecPrice').textContent=plural(e.n,'recharge','recharges')+(e.q>0?' · '+nf1.format(e.t/e.q)+' XPF/kWh':'');
-    }
-    $('fuelShare').textContent=(total>0?Math.round(avgF/total*100):0)+' %';
-    $('elecShare').textContent=(total>0?Math.round(avgE/total*100):0)+' %';
+    var pcOf=function(v){return total>0?Math.round(v/total*100):0;};
+    $('ringLeg').innerHTML='<span><i style="background:var(--home)"></i>Maison<b>'+pcOf(vH)+' %</b></span><span><i style="background:var(--elec)"></i>Bornes<b>'+pcOf(vB)+' %</b></span><span><i style="background:var(--fuel)"></i>Essence<b>'+pcOf(vF)+' %</b></span>';
+    var small=avg?'<small>/mois</small>':'';
+    [['home',H,vH,'kWh','recharge','recharges',1],['pub',B,vB,'kWh','recharge','recharges',1],['fuel',F,vF,'L','plein','pleins',0]].forEach(function(x){
+      var k=x[0],o=x[1];
+      $(k+'Amt').innerHTML=esc(nf0.format(Math.round(x[2])))+small;
+      $(k+'Qty').textContent=nf1.format(per(o.q))+' '+x[3];
+      $(k+'N').textContent=avg?(o.q>0?(x[6]?nf1:nf0).format(o.t/o.q)+' XPF/'+x[3]:'—'):plural(o.n,x[4],x[5]);
+    });
+    var f=F,e=E;
     var vs=$('avgVs'),ref=MODE==='month'?prevAvg(S.win):0;
     vs.hidden=!(ref>0);
     if(ref>0){var pc=total/ref*100;vs.className='vs'+(pc>100?' over':'');vs.textContent=pc>100?'▲ '+Math.round(pc-100)+' % au-dessus de ta moyenne':Math.round(pc)+' % de ta moyenne';}
@@ -1017,6 +1037,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       return;
     }
     var n=chargeNow(),shown=Math.floor(n.pct);
+    if(n.pct>=100){setTimeout(function(){endCharge(true);},0);}
     $('foldLiveSum').textContent=nf1.format(c.power)+' kW · '+fmtClock(c.plugAt);
     renderViz(n,c);
     if(n.pct>=100){
@@ -1112,7 +1133,9 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }
     c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
   });
-  $('chEnd').addEventListener('click',function(){
+  var ending=false;
+  function endCharge(auto){
+    if(ending||!S.charge.active)return;ending=true;
     var n=chargeNow(),seen=S.charge.kwhSeen||0,kRaw=chargeKwh(n),kwh=Math.round(kRaw*10)/10,price=homePrice(),cost=Math.round(kRaw*price),id=newId(),msg='';
     /* tapped after the battery was full (e.g. the next morning): the charge ended when it reached 100 % */
     var end=Date.now();if(n.pct>=100)end=Math.min(end,S.charge.startAt+hoursToFull(S.charge.startPct,S.charge.power)*36e5);
@@ -1125,9 +1148,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         msg='Ajoutée aux dépenses : '+nf1.format(kwh)+' kWh · '+xpf(cost);
       }
     }
+    if(auto)msg='Charge terminée à 100 %'+(msg?' · '+msg.charAt(0).toLowerCase()+msg.slice(1):'');
     S.charge.active=false;S.charge.kwhSeen=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent=msg;saveCharge();render();
-    if(msg)setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},10000);
-  });
+    ending=false;
+    if(auto&&msg){setStatus(msg,'info');setTimeout(function(){if(S.baseMsg===msg)setStatus('');},20000);}
+    if(msg)setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},auto?20000:10000);
+  }
+  $('chEnd').addEventListener('click',function(){endCharge(false);});
 
   function setFold(id,open){var f=$(id);if(!f)return;var h=f.querySelector('.fold-head');h.setAttribute('aria-expanded',String(open));$(h.getAttribute('aria-controls')).hidden=!open;}
   document.querySelectorAll('.fold-head').forEach(function(h){h.addEventListener('click',function(){setFold(h.parentNode.id,h.getAttribute('aria-expanded')!=='true');});});
@@ -1341,7 +1368,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=10,APP_D='2026-12-01T20:53';
+  var APP_V=11,APP_D='2026-12-01T21:06';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1557,7 +1584,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('recentList').innerHTML=shown.length?shown.map(function(e){
       var y=e.date.slice(0,4)!==String(NOW_Y)?' '+e.date.slice(0,4):'';
       var u=T[e.type].unit;
-      return '<button type="button" class="entry" data-id="'+esc(e.id)+'" style="--c:var(--'+e.type+')" aria-label="'+esc('Modifier : '+T[e.type].label+', '+dateLabel(e.date)+y+', '+xpf(e.total))+'"><span class="dot"></span><span class="einfo"><b>'+esc(T[e.type].label+' · '+dateLabel(e.date)+y)+'</b><span>'+esc(nf2.format(e.qty)+' '+u+' · '+nf1.format(e.unit)+' XPF/'+u+(e.km?' · '+nf0.format(e.km)+' km':'')+(e.full?' · Plein complet':'')+(e.note?' · '+e.note:'')+(S.pending[e.id]?' · en attente d\u2019envoi':''))+'</span></span><span class="etot">'+esc(xpf(e.total))+'</span></button>';
+      var lab=e.home?'Maison':T[e.type].label;
+      return '<button type="button" class="entry" data-id="'+esc(e.id)+'" style="--c:var(--'+(e.home?'home':e.type)+')" aria-label="'+esc('Modifier : '+lab+', '+dateLabel(e.date)+y+', '+xpf(e.total))+'"><span class="dot"></span><span class="einfo"><b>'+esc(lab+' · '+dateLabel(e.date)+y)+'</b><span>'+esc(nf2.format(e.qty)+' '+u+' · '+nf1.format(e.unit)+' XPF/'+u+(e.km?' · '+nf0.format(e.km)+' km':'')+(e.full?' · Plein complet':'')+(e.note?' · '+e.note:'')+(S.pending[e.id]?' · en attente d\u2019envoi':''))+'</span></span><span class="etot">'+esc(xpf(e.total))+'</span></button>';
     }).join(''):'<p class="none">Aucun plein enregistré.</p>';
     $('moreBtn').hidden=n<=S.recentN;
   }
@@ -1757,6 +1785,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }
     var nowIso=new Date().toISOString();
     var data={date:date,type:type,qty:Math.round(q*1000)/1000,unit:unit,total:Math.round(t),note:$('fNote').value.trim().slice(0,80),createdAt:(S.editing&&S.editing.createdAt)||nowIso,updatedAt:nowIso,km:km>0?Math.round(km):null,full:full};
+    if(S.editing&&S.editing.home&&type==='elec')data.home=true;
     var id=S.editing?S.editing.id:newId();
     S.year=Number(date.slice(0,4));S.open.add(Number(date.slice(5,7))-1);
     closeSheet();
@@ -1971,7 +2000,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       S.col.onSnapshot(function(snap){
         S.server=snap.docs.map(function(d){return norm(d.id,d.data());}).filter(Boolean);
         if(!snap.metadata.fromCache){
-          clearTimeout(timer);setStatus('');
+          clearTimeout(timer);if(/Chargement|connexion|répondent/.test(S.baseMsg))setStatus('');   /* keep messages like "Charge terminée" */
           lsSet(LS_CACHE,snap.docs.map(function(d){return {id:d.id,data:d.data()};}));
           flush();
         }
