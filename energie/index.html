@@ -1113,11 +1113,13 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
     (Array.isArray(o.charges)?o.charges:[]).forEach(function(d){if(d&&typeof d.id==='string'&&normHist(d.id,d.data)){ops.push({op:'set',col:'charges',id:d.id,data:d.data});nh++;}});
     var ids={};ops.forEach(function(op){ids[op.id]=true;});
     S.outbox=S.outbox.filter(function(op){return !ids[op.id];}).concat(ops);lsSet(LS_OUT,S.outbox);
-    if(o.charge&&typeof o.charge==='object'&&!S.charge.active){var keep=S.charge.eff;S.charge=normCharge(o.charge);if(!S.charge.eff&&keep)S.charge.eff=keep;saveCharge();}
+    var chg=false;
+    if(o.charge&&typeof o.charge==='object'){var ic=normCharge(o.charge);if((ic.active&&(!S.charge.active||ic.updatedAt>S.charge.updatedAt))||(!ic.active&&!S.charge.active)){var keep=S.charge.eff;S.charge=ic;if(!S.charge.eff&&keep)S.charge.eff=keep;chg=ic.active;saveCharge();}}
     var vz=Number(o.viz);if(vz>=1&&vz<=6){vizStyle=vz;try{localStorage.setItem('suivi-viz',String(vz));}catch(e){}vizKey='';}
     rebuild();render();refreshStatus();flush();renderVizSheet();
     $('impTxt').value='';$('impBox').hidden=true;
-    msg.textContent=np+' plein'+(np>1?'s':'')+' et '+nh+' charge'+(nh>1?'s':'')+' importés.';
+    msg.textContent=(np||nh||!chg)?np+'\u00a0plein'+(np>1?'s':'')+' et '+nh+'\u00a0charge'+(nh>1?'s':'')+' importés'+(chg?', avec la charge en cours.':'.'):'Charge en cours importée.';
+    if(chg){closeViz();showTab('charge');}
   });
 
   /* ---------- Lock-screen notifications during a charge (installed app only), sent by ACI LOG's push service ---------- */
