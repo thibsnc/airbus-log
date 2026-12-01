@@ -710,6 +710,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       </div>
       <button type="button" class="btn" id="pushBtn">Activer les notifications</button>
     </div>
+    <div class="set-sec" id="boxSec" hidden>
+      <span class="flabel">Mises à jour par Claude</span>
+      <p class="set-note" id="boxNote"></p>
+      <button type="button" class="btn" id="boxBtn">Copier le code pour Claude</button>
+    </div>
     <div class="set-sec">
       <span class="flabel">Sauvegarde</span>
       <div class="go-row"><button type="button" class="btn" id="expBtn">Exporter</button><button type="button" class="btn" id="impBtn">Importer</button></div>
@@ -1133,7 +1138,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function closeViz(){$('vizWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden)document.body.classList.remove('lock');}
   $('priceIn').addEventListener('input',function(){var v=parseNum(this.value);if(v>0&&v<1000){lsSet(LS_PRICE,Math.round(v*100)/100);renderCharge();}});
   $('priceIn').addEventListener('blur',function(){this.value=fmtIn(homePrice());});
-  $('vizBtn').addEventListener('click',function(){$('priceIn').value=fmtIn(homePrice());renderVizSheet();renderPushSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
+  $('vizBtn').addEventListener('click',function(){$('priceIn').value=fmtIn(homePrice());renderVizSheet();renderPushSec();renderBoxSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
   $('vizList').addEventListener('click',function(e){
     var b=e.target.closest('[data-v]');if(!b)return;
     vizStyle=Number(b.getAttribute('data-v'));try{localStorage.setItem('suivi-viz',String(vizStyle));}catch(err){}
@@ -1211,6 +1216,84 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var btn=this,done=function(t){btn.textContent=t;setTimeout(function(){btn.textContent='Copier';},2000);};
     try{navigator.clipboard.writeText(lines.join('\n')).then(function(){done('Copié');},function(){done('Copie impossible');});}catch(err){done('Copie impossible');}
   });
+
+  /* ---------- Claude's mailbox: Claude drops updates (charge readings from a photo, fill-ups) in inbox.json, published with the app.
+     Each one is encrypted for this phone's own key (ECDH P-256 + HKDF + AES-GCM): the file is public, only this phone can read it. ---------- */
+  var BOX_KEY='energie-box-key',BOX_DONE='energie-box-done',BOX_LINKED='energie-box-linked',boxKeyP=null,boxBusy=false;
+  function b64uEnc(buf){var a=new Uint8Array(buf),t='';for(var i=0;i<a.length;i++)t+=String.fromCharCode(a[i]);return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function boxOk(){return !!(window.STANDALONE&&window.crypto&&crypto.subtle&&window.TextDecoder);}
+  function boxKeys(){
+    if(boxKeyP)return boxKeyP;
+    var sub=crypto.subtle,st=lsGet(BOX_KEY),alg={name:'ECDH',namedCurve:'P-256'};
+    boxKeyP=(st&&st.priv&&typeof st.pub==='string')
+      ?sub.importKey('jwk',st.priv,alg,false,['deriveBits']).then(function(k){return {priv:k,pub:st.pub};})
+      :sub.generateKey(alg,true,['deriveBits']).then(function(kp){
+        return Promise.all([sub.exportKey('jwk',kp.privateKey),sub.exportKey('raw',kp.publicKey)]).then(function(r){
+          var pub=b64uEnc(r[1]);lsSet(BOX_KEY,{priv:r[0],pub:pub});return {priv:kp.privateKey,pub:pub};
+        });
+      });
+    boxKeyP=boxKeyP.then(function(k){return crypto.subtle.digest('SHA-256',b64u(k.pub)).then(function(h){k.fp=b64uEnc(h).slice(0,16);return k;});});
+    boxKeyP.catch(function(){boxKeyP=null;});
+    return boxKeyP;
+  }
+  function boxOpen(k,m){
+    var sub=crypto.subtle,epkRaw=b64u(m.epk);
+    return sub.importKey('raw',epkRaw,{name:'ECDH',namedCurve:'P-256'},false,[])
+      .then(function(epk){return sub.deriveBits({name:'ECDH',public:epk},k.priv,256);})
+      .then(function(bits){return sub.importKey('raw',bits,'HKDF',false,['deriveKey']);})
+      .then(function(ikm){return sub.deriveKey({name:'HKDF',hash:'SHA-256',salt:epkRaw,info:new TextEncoder().encode('energie-box v1')},ikm,{name:'AES-GCM',length:256},false,['decrypt']);})
+      .then(function(aes){return sub.decrypt({name:'AES-GCM',iv:b64u(m.iv)},aes,b64u(m.ct));})
+      .then(function(pt){return JSON.parse(new TextDecoder().decode(pt));});
+  }
+  function boxApply(pl){
+    if(!pl||typeof pl!=='object')return;
+    var ch=pl.charge;
+    if(ch&&typeof ch==='object'&&(S.charge.active||ch.active===true)){
+      var at=Number(ch.startAt);
+      if(!S.charge.active||!(at>0)||at>S.charge.startAt){   /* only a reading newer than the app's own */
+        var m={};for(var k in S.charge)m[k]=S.charge[k];for(var k2 in ch)m[k2]=ch[k2];m.active=true;
+        S.charge=normCharge(m);setFold('foldLive',false);saveCharge();
+      }
+    }
+    (Array.isArray(pl.pleins)?pl.pleins:[]).forEach(function(d){if(d&&typeof d.id==='string'&&norm(d.id,d.data))queue({op:'set',id:d.id,data:d.data});});
+    (Array.isArray(pl.del)?pl.del:[]).forEach(function(id){if(typeof id==='string')queue({op:'delete',id:id});});
+    if(typeof pl.msg==='string'&&pl.msg){var msg=pl.msg.slice(0,160);setStatus(msg,'info');setTimeout(function(){if(S.baseMsg===msg)setStatus('');},12000);}
+  }
+  function boxCheck(){
+    if(!boxOk()||boxBusy||!S.charge||isOffline())return;
+    boxBusy=true;
+    boxKeys().then(function(k){
+      return fetch('inbox.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(box){
+        if(!box||typeof box!=='object')return;
+        var linked=Array.isArray(box.to)&&box.to.indexOf(k.fp)>=0;
+        if(linked!==!!lsGet(BOX_LINKED)){lsSet(BOX_LINKED,linked);if(!$('vizWrap').hidden)renderBoxSec();}
+        var done=lsGet(BOX_DONE);if(!Array.isArray(done))done=[];
+        var todo=(Array.isArray(box.items)?box.items:[]).filter(function(m){return m&&typeof m.id==='string'&&m.to===k.fp&&done.indexOf(m.id)<0;});
+        return todo.reduce(function(p,m){
+          return p.then(function(){return boxOpen(k,m).then(boxApply,function(){});}).then(function(){done.push(m.id);lsSet(BOX_DONE,done.slice(-60));});
+        },Promise.resolve());
+      });
+    }).catch(function(){}).then(function(){boxBusy=false;});
+  }
+  function renderBoxSec(){
+    var sec=$('boxSec');if(!boxOk()){sec.hidden=true;return;}
+    sec.hidden=false;var linked=!!lsGet(BOX_LINKED);
+    $('boxNote').textContent=linked?'Reliée à Claude ✓ Envoie-lui une photo de l’écran de charge : l’appli se met à jour toute seule.':'Envoie ce code à Claude une seule fois.';
+    $('boxBtn').hidden=linked;
+  }
+  $('boxBtn').addEventListener('click',function(){
+    var btn=this;
+    boxKeys().then(function(k){
+      var code='Code Énergie pour Claude : EK1.'+k.pub;
+      return navigator.clipboard.writeText(code).then(function(){btn.textContent='Code copié : colle-le à Claude';},function(){$('boxNote').textContent=code;});
+    }).catch(function(){$('boxNote').textContent='Impossible de créer le code sur cet appareil.';});
+  });
+  if(boxOk()){
+    setTimeout(boxCheck,1500);
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)boxCheck();});
+    window.addEventListener('online',boxCheck);
+    setInterval(function(){if(!document.hidden)boxCheck();},60000);
+  }
 
   /* ---------- Backup: export everything as text, import it on another device or in the installed app ---------- */
   function exportData(){
