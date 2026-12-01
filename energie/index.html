@@ -113,6 +113,14 @@ button{font:inherit;color:inherit}
 .det b{color:var(--ink);font-weight:600;font-size:15px}
 .win{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
 .win-lab{font-size:13px;color:var(--muted)}
+.win[hidden]{display:none}
+.mode-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.mode-seg button{border:0;background:transparent;font:600 14px var(--body);padding:9px 0;border-radius:999px;color:var(--muted);cursor:pointer}
+.mode-seg button[aria-checked="true"]{background:var(--neon,#4ADE80);color:#04060A}
+.mode-seg button:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.vs{display:inline-flex;margin-top:6px;font-size:12px;font-weight:600;border-radius:999px;padding:3px 9px;color:#4ADE80;background:rgba(74,222,128,.12);white-space:nowrap}
+.vs.over{color:#FBBF24;background:rgba(251,191,36,.12)}
+.vs[hidden]{display:none}
 .seg-ctl{display:flex;background:#0D1319;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
 .seg-ctl button{border:0;background:transparent;border-radius:999px;padding:6px 12px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
 .seg-ctl button[aria-checked="true"]{background:#223040;color:var(--ink)}
@@ -469,7 +477,12 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
 
   <div class="view" id="viewDep" role="tabpanel" aria-labelledby="tabDep">
   <section class="card hero" aria-labelledby="avgCap">
-    <div class="win">
+    <div class="mode-seg" id="modeSeg" role="radiogroup" aria-label="Période affichée">
+      <button type="button" role="radio" data-mode="month" aria-checked="true">Ce mois</button>
+      <button type="button" role="radio" data-mode="avg" aria-checked="false">Moyenne</button>
+      <button type="button" role="radio" data-mode="year" aria-checked="false">Année</button>
+    </div>
+    <div class="win" id="winRow" hidden>
       <span class="win-lab">Moyenne sur</span>
       <div class="seg-ctl" role="radiogroup" aria-label="Période de la moyenne">
         <button type="button" role="radio" data-win="3" aria-checked="true">3 mois</button>
@@ -482,7 +495,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       <div class="ring-center">
         <span class="eyebrow" id="avgCap">Moyenne / mois</span>
         <span class="big" id="avgTotal">0</span>
-        <span class="cur">XPF / mois</span>
+        <span class="cur" id="avgCur">XPF / mois</span>
+        <span class="vs" id="avgVs" hidden></span>
       </div>
     </div>
     <div class="split">
@@ -492,7 +506,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
           <span class="share" id="elecShare">0 %</span>
         </div>
         <div class="amt" id="elecAmt">0<small>XPF/mois</small></div>
-        <div class="det"><b id="elecQty">0 kWh</b> / mois</div>
+        <div class="det"><b id="elecQty">0 kWh</b><span class="per"> / mois</span></div>
         <div class="det" id="elecPrice">Prix moyen : —</div>
       </div>
       <div class="tile" style="--c:var(--fuel)">
@@ -501,7 +515,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
           <span class="share" id="fuelShare">0 %</span>
         </div>
         <div class="amt" id="fuelAmt">0<small>XPF/mois</small></div>
-        <div class="det"><b id="fuelQty">0 L</b> / mois</div>
+        <div class="det"><b id="fuelQty">0 L</b><span class="per"> / mois</span></div>
         <div class="det" id="fuelPrice">Prix moyen : —</div>
       </div>
       <div class="tile wide" style="--c:#C9D3DD">
@@ -825,20 +839,46 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
   function keyLabel(k,withYear){var m=Number(k.slice(5,7))-1;return MSHORT[m].toLowerCase()+(withYear?' '+k.slice(0,4):'');}
 
+  /* Dépenses hero: this month (default when the app opens), the rolling monthly average, or this year */
+  var MODE='month';
+  function prevAvg(n){   /* average of the n months before this one, over the months that have entries */
+    var keys={},y=NOW_Y,m=NOW_M,i;for(i=0;i<n;i++){m--;if(m<0){m=11;y--;}keys[y+'-'+pad(m+1)]=0;}
+    var has={},t=0;S.entries.forEach(function(e){var k=e.date.slice(0,7);if(k in keys){has[k]=1;t+=e.total;}});
+    var c=Object.keys(has).length;return c?t/c:0;
+  }
   function renderHero(){
-    var w=windowData(S.win),f=w.tot.fuel,e=w.tot.elec,n=w.active;
-    var avgF=n?f.t/n:0,avgE=n?e.t/n:0,total=avgF+avgE;
+    document.querySelectorAll('#modeSeg button').forEach(function(b){b.setAttribute('aria-checked',String(b.getAttribute('data-mode')===MODE));});
+    $('winRow').hidden=MODE!=='avg';
+    var w=windowData(S.win),n=w.active,avg=MODE==='avg',F,E,cap,cur;
+    if(avg){F=w.tot.fuel;E=w.tot.elec;cap='Moyenne / mois';cur='XPF / mois';}
+    else if(MODE==='month'){var mo=aggregate(NOW_Y).months[NOW_M];F=mo.fuel;E=mo.elec;cap=new Date(NOW_Y,NOW_M,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});cur='XPF ce mois';}
+    else{var yt=aggregate(NOW_Y).tot;F=yt.fuel;E=yt.elec;cap='Année '+NOW_Y;cur='XPF depuis janvier';}
+    var div=avg?(n||1):1,avgF=avg&&!n?0:F.t/div,avgE=avg&&!n?0:E.t/div,total=avgF+avgE;
+    var f={q:F.q,t:F.t,n:F.n},e={q:E.q,t:E.t,n:E.n};
     document.querySelectorAll('.seg-ctl button').forEach(function(b){b.setAttribute('aria-checked',String(Number(b.getAttribute('data-win'))===S.win));});
     $('ring').innerHTML=ringSVG(avgF,avgE);
+    $('avgCap').textContent=cap.charAt(0).toUpperCase()+cap.slice(1);
+    $('avgCur').textContent=cur;
     $('avgTotal').textContent=nf0.format(Math.round(total));
-    $('fuelAmt').innerHTML=esc(nf0.format(Math.round(avgF)))+'<small>XPF/mois</small>';
-    $('elecAmt').innerHTML=esc(nf0.format(Math.round(avgE)))+'<small>XPF/mois</small>';
-    $('fuelQty').textContent=nf1.format(n?f.q/n:0)+' L';
-    $('elecQty').textContent=nf1.format(n?e.q/n:0)+' kWh';
-    $('fuelPrice').textContent='Prix moyen : '+(f.q>0?nf0.format(f.t/f.q)+' XPF/L':'—');
-    $('elecPrice').textContent='Prix moyen : '+(e.q>0?nf1.format(e.t/e.q)+' XPF/kWh':'—');
+    var unit=avg?'XPF/mois':'XPF';
+    $('fuelAmt').innerHTML=esc(nf0.format(Math.round(avgF)))+'<small>'+unit+'</small>';
+    $('elecAmt').innerHTML=esc(nf0.format(Math.round(avgE)))+'<small>'+unit+'</small>';
+    $('fuelQty').textContent=nf1.format(avg?(n?f.q/n:0):f.q)+' L';
+    $('elecQty').textContent=nf1.format(avg?(n?e.q/n:0):e.q)+' kWh';
+    document.querySelectorAll('#viewDep .det .per').forEach(function(x){x.hidden=!avg;});
+    if(avg){
+      $('fuelPrice').textContent='Prix moyen : '+(f.q>0?nf0.format(f.t/f.q)+' XPF/L':'—');
+      $('elecPrice').textContent='Prix moyen : '+(e.q>0?nf1.format(e.t/e.q)+' XPF/kWh':'—');
+    }else{
+      $('fuelPrice').textContent=plural(f.n,'plein','pleins')+(f.q>0?' · '+nf0.format(f.t/f.q)+' XPF/L':'');
+      $('elecPrice').textContent=plural(e.n,'recharge','recharges')+(e.q>0?' · '+nf1.format(e.t/e.q)+' XPF/kWh':'');
+    }
     $('fuelShare').textContent=(total>0?Math.round(avgF/total*100):0)+' %';
     $('elecShare').textContent=(total>0?Math.round(avgE/total*100):0)+' %';
+    var vs=$('avgVs'),ref=MODE==='month'?prevAvg(S.win):0;
+    vs.hidden=!(ref>0);
+    if(ref>0){var pc=total/ref*100;vs.className='vs'+(pc>100?' over':'');vs.textContent=pc>100?'▲ '+Math.round(pc-100)+' % au-dessus de ta moyenne':Math.round(pc)+' % de ta moyenne';}
+    if(!avg){$('meta').hidden=true;return;}
     var meta=$('meta');
     meta.hidden=!n;
     if(!n){
@@ -1299,7 +1339,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=8,APP_D='2026-12-01T20:41';
+  var APP_V=9,APP_D='2026-12-01T20:49';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1762,6 +1802,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(found)openSheet(found);
   });
   $('moreBtn').addEventListener('click',function(){S.recentN+=10;renderRecent();});
+  $('modeSeg').addEventListener('click',function(e){var b=e.target.closest('button[data-mode]');if(!b)return;MODE=b.getAttribute('data-mode');renderHero();});
   document.querySelector('.seg-ctl').addEventListener('click',function(e){
     var b=e.target.closest('button[data-win]');if(!b)return;
     S.win=Number(b.getAttribute('data-win'));
