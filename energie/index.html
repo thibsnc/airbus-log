@@ -168,6 +168,15 @@ button{font:inherit;color:inherit}
 .ch-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cst{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#0F151C;display:grid;gap:1px;min-width:0}
 .cst.wide{grid-column:1 / -1}
+.cst.cost b{color:var(--elec)}
+.hmonth{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:10px 2px 0}
+.hmonth:first-child{margin-top:0}
+.hmonth b{font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:.02em}
+.hmonth span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hmonth span em{font-style:normal;color:var(--ink);font-weight:600}
+.price-row{display:flex;align-items:center;gap:10px}
+.field .price-row input{flex:none;width:120px}
+.price-row span{color:var(--muted);font-size:14px;white-space:nowrap}
 .cst b{font-family:var(--display);font-weight:600;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cst span:last-child{font-size:13px;color:var(--muted)}
 .ch-meta{margin:0;color:var(--muted);font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
@@ -573,7 +582,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         <div class="ch-stats">
           <div class="cst"><span class="eyebrow">Plein vers</span><b id="chFull">—</b><span id="chFullSub"></span></div>
           <div class="cst"><span class="eyebrow">Ajouté</span><b id="chAdded">—</b><span id="chAddedSub"></span></div>
-          <div class="cst wide"><span class="eyebrow">Autonomie électrique</span><b id="chRange">—</b><span>au-dessus de 25 %</span></div>
+          <div class="cst cost"><span class="eyebrow">Coût</span><b id="chCost">—</b><span id="chCostSub"></span></div>
+          <div class="cst"><span class="eyebrow">Autonomie</span><b id="chRange">—</b><span>au-dessus de 25 %</span></div>
         </div>
         <div class="fold" id="foldLive">
           <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldLiveBody"><span class="t">Puissance et heure</span><span class="c" id="foldLiveSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -680,6 +690,10 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     <span class="flabel" id="vizLab">Affichage de la charge</span>
     <div class="vprev" aria-hidden="true"><div class="vprev-in viz" id="vizPrev"></div></div>
     <div class="vlist" id="vizList" role="radiogroup" aria-labelledby="vizLab"></div>
+    <div class="set-sec field">
+      <label class="flabel" for="priceIn">Prix du kWh à la maison</label>
+      <div class="price-row"><input type="text" id="priceIn" inputmode="decimal" autocomplete="off"><span>XPF / kWh</span></div>
+    </div>
     <div class="set-sec" id="pushSec" hidden>
       <span class="flabel">Notifications de charge</span>
       <p class="set-note" id="pushNote"></p>
@@ -912,6 +926,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var added=Math.max(0,pct-c.plugPct)/100*BATT;
     return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:added/r.eff,km:added/KWH_KM,range:Math.max(0,pct-FLOOR)/100*BATT/KWH_KM};
   }
+  /* Home price per kWh (what the meter counts, losses included) */
+  var LS_PRICE='energie-kwh-price';
+  function homePrice(){var v=Number(lsGet(LS_PRICE));return v>0&&v<1000?v:46;}
+  function chargeKwh(n){var seen=S.charge.kwhSeen||0;return seen>0?seen:n.grid;}
+  function fullCost(c){var r=chargeRate(c.power);return Math.max(0,100-c.plugPct)/100*BATT/r.eff*homePrice();}
   function chargeRing(start,cur){
     var C=2*Math.PI*50,a=C*start/100,b=C*Math.max(0,cur-start)/100,t=2*Math.PI*FLOOR/100;
     var out='<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" style="stroke:#1C2530" stroke-width="10"/>';
@@ -957,6 +976,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('chAdded').textContent='+'+nf1.format(n.added)+' kWh';
     $('chAddedSub').textContent='≈ +'+nf0.format(n.km)+' km';
     $('chRange').textContent='≈ '+nf0.format(n.range)+' km';
+    $('chCost').textContent=xpf(chargeKwh(n)*homePrice());
+    $('chCostSub').textContent=n.pct>=100?nf1.format(chargeKwh(n))+' kWh · '+nf0.format(homePrice())+' XPF/kWh':'≈ '+xpf(fullCost(c))+' à 100 %';
     $('chMeta').textContent='Branché '+fmtClock(c.plugAt)+' à '+Math.round(c.plugPct)+' %'+(r.pin<c.power?' · la voiture charge à 7 kW':'');
   }
   /* Power picker: a scroll wheel that applies only on OK */
@@ -1029,17 +1050,20 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.charge.startPct=v;S.charge.startAt=Date.now();S.charge.plugPct=Math.min(S.charge.plugPct,v);$('chFixBox').hidden=true;saveCharge();
   });
   $('chEnd').addEventListener('click',function(){
-    var n=chargeNow(),seen=S.charge.kwhSeen||0,kwh=seen>0?seen:n.grid;
+    var n=chargeNow(),seen=S.charge.kwhSeen||0,kwh=Math.round(chargeKwh(n)*10)/10,price=homePrice(),end=Date.now(),id=newId(),msg='';
     if(n.added>=0.1||seen>0){
-      queue({op:'set',col:'charges',id:newId(),data:{plugAt:S.charge.plugAt,endAt:Date.now(),plugPct:Math.round(S.charge.plugPct),endPct:Math.floor(n.pct),kwhBatt:Math.round(n.added*10)/10,kwhGrid:Math.round(kwh*10)/10,fromCharger:seen>0,power:S.charge.power}});
+      queue({op:'set',col:'charges',id:id,data:{plugAt:S.charge.plugAt,endAt:end,plugPct:Math.round(S.charge.plugPct),endPct:Math.floor(n.pct),kwhBatt:Math.round(n.added*10)/10,kwhGrid:kwh,fromCharger:seen>0,power:S.charge.power,price:price,cost:Math.round(kwh*price)}});
+      if(kwh>=0.1&&S.canWrite){
+        var d=new Date(end),day=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),iso=d.toISOString();
+        queue({op:'set',id:id,data:{date:day,type:'elec',qty:kwh,unit:price,total:Math.round(kwh*price),note:'Charge maison',createdAt:iso,updatedAt:iso,km:null,full:false}});
+        S.year=d.getFullYear();S.open.add(d.getMonth());
+        msg='Ajoutée aux dépenses : '+nf1.format(kwh)+' kWh · '+xpf(kwh*price);
+      }
     }
-    S.charge.active=false;S.charge.kwhSeen=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent='';saveCharge();
-    if(kwh>=0.1&&S.canWrite){
-      openSheet(null);setType('elec',true);
-      $('fQty').value=fmtIn(Math.round(kwh*10)/10);recalc('qty');
-      $('photoMsg').textContent=seen>0?'kWh lus sur la photo de la borne.':'kWh estimés : corrige avec le chiffre de la borne si tu l’as.';
-    }
+    S.charge.active=false;S.charge.kwhSeen=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent=msg;saveCharge();render();
+    if(msg)setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},10000);
   });
+
   function setFold(id,open){var f=$(id);if(!f)return;var h=f.querySelector('.fold-head');h.setAttribute('aria-expanded',String(open));$(h.getAttribute('aria-controls')).hidden=!open;}
   document.querySelectorAll('.fold-head').forEach(function(h){h.addEventListener('click',function(){setFold(h.parentNode.id,h.getAttribute('aria-expanded')!=='true');});});
   /* ---------- Charge display styles (1 = green ring by default) ---------- */
@@ -1092,7 +1116,9 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('vizList').innerHTML=VIZ.map(function(v,k){return '<button type="button" role="radio" class="vopt" data-v="'+(k+1)+'" aria-checked="'+(vizStyle===k+1)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+v.i+'</svg><b>'+v.n+'</b></button>';}).join('');
   }
   function closeViz(){$('vizWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden)document.body.classList.remove('lock');}
-  $('vizBtn').addEventListener('click',function(){renderVizSheet();renderPushSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
+  $('priceIn').addEventListener('input',function(){var v=parseNum(this.value);if(v>0&&v<1000){lsSet(LS_PRICE,Math.round(v*100)/100);renderCharge();}});
+  $('priceIn').addEventListener('blur',function(){this.value=fmtIn(homePrice());});
+  $('vizBtn').addEventListener('click',function(){$('priceIn').value=fmtIn(homePrice());renderVizSheet();renderPushSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
   $('vizList').addEventListener('click',function(e){
     var b=e.target.closest('[data-v]');if(!b)return;
     vizStyle=Number(b.getAttribute('data-v'));try{localStorage.setItem('suivi-viz',String(vizStyle));}catch(err){}
@@ -1108,7 +1134,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(!d||typeof d!=='object')return null;
     var pa=Number(d.plugAt),ea=Number(d.endAt),pp=Number(d.plugPct),ep=Number(d.endPct);
     if(!(pa>0&&ea>=pa&&isFinite(pp)&&isFinite(ep)))return null;
-    return {id:String(id),plugAt:pa,endAt:ea,plugPct:pp,endPct:ep,kwhBatt:Number(d.kwhBatt)||0,kwhGrid:Number(d.kwhGrid)||0,fromCharger:d.fromCharger===true,power:Number(d.power)||0};
+    var kg=Number(d.kwhGrid)||0,pr=Number(d.price)>0?Number(d.price):0;
+    return {id:String(id),plugAt:pa,endAt:ea,plugPct:pp,endPct:ep,kwhBatt:Number(d.kwhBatt)||0,kwhGrid:kg,fromCharger:d.fromCharger===true,power:Number(d.power)||0,price:pr,cost:Number(d.cost)>=0&&d.cost!=null?Number(d.cost):Math.round(kg*(pr||homePrice()))};
   }
   function subscribeHist(){
     try{
@@ -1122,20 +1149,29 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   var histOpen=null;
   function renderHist(){
     var list=S.hist,now=new Date(),ym=now.getFullYear()*12+now.getMonth();
-    var month=list.filter(function(h){var d=new Date(h.endAt);return d.getFullYear()*12+d.getMonth()===ym;});
-    var kwh=month.reduce(function(t,h){return t+h.kwhGrid;},0),km=month.reduce(function(t,h){return t+h.kwhBatt/KWH_KM;},0);
-    $('histSum').innerHTML='<div><b>'+month.length+'</b><span>charge'+(month.length>1?'s':'')+' ce mois</span></div><div><b>'+esc(nf1.format(kwh))+'</b><span>kWh ce mois</span></div><div><b>≈ '+esc(nf0.format(km))+'</b><span>km ce mois</span></div>';
+    function mk(h){var d=new Date(h.endAt);return d.getFullYear()*12+d.getMonth();}
+    var month=list.filter(function(h){return mk(h)===ym;});
+    var kwh=month.reduce(function(t,h){return t+h.kwhGrid;},0),cost=month.reduce(function(t,h){return t+h.cost;},0);
+    $('histSum').innerHTML='<div><b>'+month.length+'</b><span>charge'+(month.length>1?'s':'')+' ce mois</span></div><div><b>'+esc(nf1.format(kwh))+'</b><span>kWh ce mois</span></div><div><b>'+esc(nf0.format(Math.round(cost)))+'</b><span>XPF ce mois</span></div>';
     $('histCopy').hidden=!list.length;
     if(!list.length){$('histList').innerHTML='<p class="hnone">Aucune charge terminée pour l’instant.</p>';return;}
-    $('histList').innerHTML=list.map(function(h){
+    var out='',cur=null;
+    list.forEach(function(h){
+      var k=mk(h);
+      if(k!==cur){
+        cur=k;var g=list.filter(function(x){return mk(x)===k;}),gk=g.reduce(function(t,x){return t+x.kwhGrid;},0),gc=g.reduce(function(t,x){return t+x.cost;},0);
+        var mName=new Date(Math.floor(k/12),k%12,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});mName=mName.charAt(0).toUpperCase()+mName.slice(1);
+        out+='<div class="hmonth"><b>'+esc(mName)+'</b><span>'+g.length+' charge'+(g.length>1?'s':'')+' · '+esc(nf1.format(gk))+' kWh · <em>'+esc(xpf(gc))+'</em></span></div>';
+      }
       var d=new Date(h.endAt),day=d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});day=day.charAt(0).toUpperCase()+day.slice(1);
       var pd=new Date(h.plugAt),t1=pad(pd.getHours())+':'+pad(pd.getMinutes()),t2=pad(d.getHours())+':'+pad(d.getMinutes());
-      return '<div class="hrow'+(S.pending[h.id]?' pend':'')+'"><button type="button" class="hmain" data-id="'+esc(h.id)+'" aria-expanded="'+(histOpen===h.id)+'">'+
-        '<span class="hl1"><b>'+esc(day)+'</b><em>'+Math.round(h.plugPct)+' → '+Math.round(h.endPct)+' %</em></span>'+
+      out+='<div class="hrow'+(S.pending[h.id]?' pend':'')+'"><button type="button" class="hmain" data-id="'+esc(h.id)+'" aria-expanded="'+(histOpen===h.id)+'">'+
+        '<span class="hl1"><b>'+esc(day)+'</b><em>'+esc(xpf(h.cost))+'</em></span>'+
         '<span class="hbar"><i style="left:0;width:'+h.plugPct+'%;background:#1F4A33"></i><i style="left:'+h.plugPct+'%;width:'+Math.max(0,h.endPct-h.plugPct)+'%;background:#4ADE80"></i></span>'+
-        '<span class="hl2">'+t1+' → '+t2+' · '+fmtDur((h.endAt-h.plugAt)/36e5)+' · '+esc(nf1.format(h.kwhGrid))+' kWh'+(h.fromCharger?' (borne)':'')+' · '+esc(nf1.format(h.power))+' kW'+(S.pending[h.id]?' · en attente d’envoi':'')+'</span></button>'+
+        '<span class="hl2">'+Math.round(h.plugPct)+' → '+Math.round(h.endPct)+' % · '+t1+' → '+t2+' · '+esc(nf1.format(h.kwhGrid))+' kWh'+(h.fromCharger?' (borne)':'')+' · '+esc(nf1.format(h.power))+' kW'+(S.pending[h.id]?' · en attente d’envoi':'')+'</span></button>'+
         '<div class="hdel"'+(histOpen===h.id?'':' hidden')+'><button type="button" class="btn danger" data-del="'+esc(h.id)+'">Supprimer cette charge</button></div></div>';
-    }).join('');
+    });
+    $('histList').innerHTML=out;
   }
   function closeHist(){$('histWrap').hidden=true;histOpen=null;if($('sheetWrap').hidden&&$('pickWrap').hidden&&$('vizWrap').hidden)document.body.classList.remove('lock');}
   $('histBtn').addEventListener('click',function(){histOpen=null;renderHist();$('histWrap').hidden=false;document.body.classList.add('lock');});
@@ -1146,15 +1182,17 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var del=e.target.closest('[data-del]');
     if(del){
       if(del.getAttribute('data-armed')!=='1'){del.setAttribute('data-armed','1');del.classList.add('armed');del.textContent='Confirmer la suppression';return;}
-      var id=del.getAttribute('data-del');histOpen=null;queue({op:'delete',col:'charges',id:id});renderHist();return;
+      var id=del.getAttribute('data-del');histOpen=null;queue({op:'delete',col:'charges',id:id});
+      if(S.entries.some(function(x){return x.id===id;}))queue({op:'delete',id:id});
+      renderHist();return;
     }
     var m=e.target.closest('.hmain');if(!m)return;
     var id2=m.getAttribute('data-id');histOpen=histOpen===id2?null:id2;renderHist();
   });
   $('histCopy').addEventListener('click',function(){
-    var lines=['Date;Branché;Débranché;% début;% fin;kWh batterie;kWh borne;Puissance kW'];
+    var lines=['Date;Branché;Débranché;% début;% fin;kWh batterie;kWh borne;Puissance kW;Coût XPF'];
     S.hist.forEach(function(h){var a=new Date(h.plugAt),b=new Date(h.endAt);
-      lines.push(b.getFullYear()+'-'+pad(b.getMonth()+1)+'-'+pad(b.getDate())+';'+pad(a.getHours())+':'+pad(a.getMinutes())+';'+pad(b.getHours())+':'+pad(b.getMinutes())+';'+Math.round(h.plugPct)+';'+Math.round(h.endPct)+';'+String(h.kwhBatt).replace('.',',')+';'+String(h.kwhGrid).replace('.',',')+';'+String(h.power).replace('.',','));});
+      lines.push(b.getFullYear()+'-'+pad(b.getMonth()+1)+'-'+pad(b.getDate())+';'+pad(a.getHours())+':'+pad(a.getMinutes())+';'+pad(b.getHours())+':'+pad(b.getMinutes())+';'+Math.round(h.plugPct)+';'+Math.round(h.endPct)+';'+String(h.kwhBatt).replace('.',',')+';'+String(h.kwhGrid).replace('.',',')+';'+String(h.power).replace('.',',')+';'+Math.round(h.cost));});
     var btn=this,done=function(t){btn.textContent=t;setTimeout(function(){btn.textContent='Copier';},2000);};
     try{navigator.clipboard.writeText(lines.join('\n')).then(function(){done('Copié');},function(){done('Copie impossible');});}catch(err){done('Copie impossible');}
   });
@@ -1164,7 +1202,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     return JSON.stringify({app:'suivi-energie',v:1,exportedAt:new Date().toISOString(),
       pleins:S.entries.map(function(e){return {id:e.id,data:{date:e.date,type:e.type,qty:e.qty,unit:e.unit,total:e.total,note:e.note,createdAt:e.createdAt,km:e.km,full:e.full}};}),
       charges:S.hist.map(function(h){return {id:h.id,data:{plugAt:h.plugAt,endAt:h.endAt,plugPct:h.plugPct,endPct:h.endPct,kwhBatt:h.kwhBatt,kwhGrid:h.kwhGrid,fromCharger:h.fromCharger,power:h.power}};}),
-      charge:S.charge,viz:vizStyle});
+      charge:S.charge,viz:vizStyle,kwhPrice:homePrice()});
   }
   $('expBtn').addEventListener('click',function(){
     var txt=exportData(),msg=$('bakMsg'),n=S.entries.length,h=S.hist.length;
@@ -1183,6 +1221,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.outbox=S.outbox.filter(function(op){return !ids[op.id];}).concat(ops);lsSet(LS_OUT,S.outbox);
     var chg=false;
     if(o.charge&&typeof o.charge==='object'){var ic=normCharge(o.charge);if((ic.active&&(!S.charge.active||ic.updatedAt>S.charge.updatedAt))||(!ic.active&&!S.charge.active)){var keep=S.charge.eff;S.charge=ic;if(!S.charge.eff&&keep)S.charge.eff=keep;chg=ic.active;saveCharge();}}
+    var kp=Number(o.kwhPrice);if(kp>0&&kp<1000)lsSet(LS_PRICE,kp);
     var vz=Number(o.viz);if(vz>=1&&vz<=6){vizStyle=vz;try{localStorage.setItem('suivi-viz',String(vz));}catch(e){}vizKey='';}
     rebuild();render();refreshStatus();flush();renderVizSheet();
     $('impTxt').value='';$('impBox').hidden=true;
