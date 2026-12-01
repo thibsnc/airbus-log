@@ -256,6 +256,15 @@ button{font:inherit;color:inherit}
 .set-sec[hidden]{display:none}
 .set-note{margin:0;font-size:13px;color:var(--muted)}
 .set-note:empty{display:none}
+.nopts{display:grid;gap:12px;margin:2px 0 4px}
+.nopts[hidden]{display:none}
+.nrow{display:grid;gap:6px}
+.nrow>span{font-size:14px;color:var(--ink)}
+.seg2{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#0D1319;border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg2.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.seg2 button{border:0;background:transparent;border-radius:9px;padding:9px 0;font-weight:600;font-size:14px;color:var(--muted);cursor:pointer;font-variant-numeric:tabular-nums}
+.seg2 button[aria-checked="true"]{background:#223040;color:var(--ink)}
+.seg2 button:focus-visible{outline:2px solid #7CC8F2;outline-offset:1px}
 .imp{display:grid;gap:8px}
 .imp[hidden]{display:none}
 .imp label{font-size:13px;color:var(--muted)}
@@ -628,6 +637,12 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
     <div class="set-sec" id="pushSec" hidden>
       <span class="flabel">Notifications de charge</span>
       <p class="set-note" id="pushNote"></p>
+      <div class="nopts" id="nOpts" hidden>
+        <div class="nrow"><span>Suivi régulier</span><div class="seg2" role="radiogroup" data-k="every"><button type="button" role="radio" data-v="0" aria-checked="false">Non</button><button type="button" role="radio" data-v="30" aria-checked="false">30 min</button><button type="button" role="radio" data-v="60" aria-checked="false">1 h</button><button type="button" role="radio" data-v="120" aria-checked="false">2 h</button></div></div>
+        <div class="nrow"><span>Quand la batterie atteint</span><div class="seg2" role="radiogroup" data-k="at"><button type="button" role="radio" data-v="0" aria-checked="false">Non</button><button type="button" role="radio" data-v="50" aria-checked="false">50 %</button><button type="button" role="radio" data-v="80" aria-checked="false">80 %</button><button type="button" role="radio" data-v="90" aria-checked="false">90 %</button></div></div>
+        <div class="nrow"><span>Avant la fin de charge</span><div class="seg2" role="radiogroup" data-k="before"><button type="button" role="radio" data-v="0" aria-checked="false">Non</button><button type="button" role="radio" data-v="15" aria-checked="false">15 min</button><button type="button" role="radio" data-v="30" aria-checked="false">30 min</button><button type="button" role="radio" data-v="60" aria-checked="false">1 h</button></div></div>
+        <div class="nrow"><span>Charge terminée (100 %)</span><div class="seg2 two" role="radiogroup" data-k="full"><button type="button" role="radio" data-v="0" aria-checked="false">Non</button><button type="button" role="radio" data-v="1" aria-checked="false">Oui</button></div></div>
+      </div>
       <button type="button" class="btn" id="pushBtn">Activer les notifications</button>
     </div>
     <div class="set-sec">
@@ -1130,17 +1145,46 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
   function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;}
   function b64u(str){var p='='.repeat((4-str.length%4)%4),b=atob((str+p).replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return a;}
   function plainDur(h){return fmtDur(h).replace(/ /g,' ');}
+  var NOTIF_KEY='energie-notif',NOTIF_OK={every:[0,30,60,120],at:[0,50,80,90],before:[0,15,30,60],full:[0,1]};
+  function notifPrefs(){
+    var o=lsGet(NOTIF_KEY);o=o&&typeof o==='object'?o:{};
+    var d={every:30,at:0,before:0,full:1},r={};
+    Object.keys(d).forEach(function(k){var v=Number(o[k]);r[k]=(k in o)&&NOTIF_OK[k].indexOf(v)>=0?v:d[k];});
+    return r;
+  }
+  function renderNotifOpts(){
+    var P=notifPrefs();
+    document.querySelectorAll('#nOpts .seg2').forEach(function(g){var k=g.getAttribute('data-k');
+      g.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-checked',String(Number(b.getAttribute('data-v'))===P[k]));});});
+  }
+  $('nOpts').addEventListener('click',function(e){
+    var b=e.target.closest('button[data-v]');if(!b)return;
+    var k=b.closest('.seg2').getAttribute('data-k'),P=notifPrefs();P[k]=Number(b.getAttribute('data-v'));
+    lsSet(NOTIF_KEY,P);renderNotifOpts();schedulePush();
+  });
   function chargeItems(){
     var c=S.charge;if(!c||!c.active)return [];
-    var now=Date.now(),fullAt=c.startAt+hoursToFull(c.startPct,c.power)*36e5;if(fullAt<=now+60e3)return [];
-    var tag='ch-'+Math.round(c.startAt/1000).toString(36)+'-'+Math.round(c.updatedAt/1000).toString(36)+'-',items=[],step=30*60e3;
-    var hmFull=fmtClock(fullAt);
-    function at(t){var p=Math.floor(pctAfter(c.startPct,c.power,(t-c.startAt)/36e5));return {at:t,title:'⚡ Charge · '+p+' %',body:'Plein vers '+hmFull+' · encore '+plainDur((fullAt-t)/36e5),tag:tag+Math.round(t/6e4)};}
-    items.push(at(now));
-    for(var t=Math.ceil((now+10*6e4)/step)*step;t<fullAt-5*6e4&&items.length<55;t+=step)items.push(at(t));
-    var d=new Date(fullAt);
-    items.push({at:fullAt,title:'✅ Charge terminée · 100 %',body:'Batterie pleine depuis '+pad(d.getHours())+':'+pad(d.getMinutes())+'. Pense à débrancher et à appuyer sur « Terminer ».',tag:tag+'full'});
-    return items;
+    var P=notifPrefs(),now=Date.now(),fullAt=c.startAt+hoursToFull(c.startPct,c.power)*36e5;if(fullAt<=now+60e3)return [];
+    var tag='ch-'+Math.round(c.startAt/1000).toString(36)+'-'+Math.round(c.updatedAt/1000).toString(36)+'-',items=[],hmFull=fmtClock(fullAt);
+    function pctAt(t){return Math.floor(pctAfter(c.startPct,c.power,(t-c.startAt)/36e5));}
+    function prog(t,key){return {at:t,title:'⚡ Charge · '+pctAt(t)+' %',body:'Plein vers '+hmFull+' · encore '+plainDur((fullAt-t)/36e5),tag:tag+key};}
+    if(P.every){
+      var step=P.every*6e4;items.push(prog(now,'p0'));
+      for(var t=Math.ceil((now+10*6e4)/step)*step;t<fullAt-5*6e4&&items.length<50;t+=step)items.push(prog(t,'p'+Math.round(t/6e4)));
+    }
+    if(P.at){
+      var cur=pctAfter(c.startPct,c.power,(now-c.startAt)/36e5);
+      if(cur<P.at){var tA=now+(hoursToFull(cur,c.power)-hoursToFull(P.at,c.power))*36e5;
+        items.push({at:tA,title:'🔋 Batterie à '+P.at+' %',body:'Plein vers '+hmFull+' · encore '+plainDur((fullAt-tA)/36e5),tag:tag+'a'+P.at});}
+    }
+    if(P.before){
+      var tB=fullAt-P.before*6e4;
+      if(tB>now+60e3)items.push({at:tB,title:'⏳ Plein dans '+(P.before>=60?'1 h':P.before+' min'),body:'Vers '+hmFull+' · batterie ≈ '+pctAt(tB)+' %',tag:tag+'b'+P.before});
+    }
+    if(P.full){var d=new Date(fullAt);
+      items.push({at:fullAt,title:'✅ Charge terminée · 100 %',body:'Batterie pleine depuis '+pad(d.getHours())+':'+pad(d.getMinutes())+'. Pense à débrancher et à appuyer sur « Terminer ».',tag:tag+'full'});}
+    items.sort(function(a,b){return a.at-b.at;});
+    return items.slice(0,60);
   }
   async function sendSchedule(test){
     if(!pushSub)return;
@@ -1154,11 +1198,12 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
   function renderPushSec(){
     var sec=$('pushSec'),note=$('pushNote'),btn=$('pushBtn');
     if(!window.STANDALONE){sec.hidden=true;return;}
-    sec.hidden=false;btn.hidden=false;
+    sec.hidden=false;btn.hidden=false;$('nOpts').hidden=true;
     if(!isInstalled()){note.textContent='Ajoute d’abord l’appli à l’écran d’accueil (Share › Add to Home Screen), puis ouvre-la depuis son icône.';btn.hidden=true;return;}
     if(!pushSupported()){note.textContent='Notifications indisponibles : il faut iOS 16.4 ou plus récent.';btn.hidden=true;return;}
-    if(pushSub&&Notification.permission==='granted'){note.textContent='Activées. Pendant une charge : une notification tout de suite, puis toutes les 30 min avec le % et l’heure de fin, et une quand c’est plein.';btn.textContent='Envoyer une notification test';}
-    else{note.textContent='Pendant une charge, le % et l’heure de fin s’affichent sur l’écran verrouillé, toutes les 30 min.';btn.textContent='Activer les notifications';}
+    $('nOpts').hidden=false;renderNotifOpts();
+    if(pushSub&&Notification.permission==='granted'){note.textContent='Activées. Choisis quand les recevoir pendant une charge.';btn.textContent='Envoyer une notification test';}
+    else{note.textContent='Le % et l\u2019heure de fin s\u2019affichent sur l\u2019écran verrouillé, aux moments que tu choisis.';btn.textContent='Activer les notifications';}
   }
   $('pushBtn').addEventListener('click',function(){
     var note=$('pushNote'),btn=$('pushBtn');
