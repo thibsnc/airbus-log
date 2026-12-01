@@ -182,6 +182,10 @@ button{font:inherit;color:inherit}
 .ch-meta{margin:0;color:var(--muted);font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
 .ch-fix{display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px;background:#0F151C}
 .ch-fix[hidden]{display:none}
+.fix-left{display:flex;align-items:center;gap:8px}
+.fix-left input{width:64px;min-width:0;font:500 17px var(--body);color:var(--ink);background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 12px;text-align:center;font-variant-numeric:tabular-nums}
+.fix-left input:focus{outline:none;border-color:var(--elec)}
+.fix-left span{color:var(--muted);font-size:14px;margin-right:6px}
 .fold{border:1px solid var(--line);border-radius:14px;background:#0F151C}
 .fold-head{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer;border-radius:14px}
 .fold-head:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
@@ -596,6 +600,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
           <label for="chFixPct">Pourcentage affiché par la voiture</label>
           <output class="ch-big" id="chFixOut" for="chFixPct">50 %</output>
           <input type="range" id="chFixPct" min="25" max="100" step="1" value="50">
+          <label for="chFixH">Temps restant affiché</label>
+          <div class="fix-left"><input type="text" id="chFixH" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Heures"><span>h</span><input type="text" id="chFixM" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Minutes"><span>min</span></div>
           <button type="button" class="btn primary" id="chFixOk">Valider</button>
         </div>
         <div class="actions">
@@ -929,8 +935,9 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   /* Home price per kWh (what the meter counts, losses included) */
   var LS_PRICE='energie-kwh-price';
   function homePrice(){var v=Number(lsGet(LS_PRICE));return v>0&&v<1000?v:46;}
-  function chargeKwh(n){var seen=S.charge.kwhSeen||0;return seen>0?seen:n.grid;}
-  function fullCost(c){var r=chargeRate(c.power);return Math.max(0,100-c.plugPct)/100*BATT/r.eff*homePrice();}
+  function chargedHours(c){var end=c.startAt+hoursToFull(c.startPct,c.power)*36e5;return Math.max(0,(Math.min(Date.now(),end)-c.plugAt)/36e5);}
+  function chargeKwh(n){var c=S.charge,seen=c.kwhSeen||0,r=chargeRate(c.power);if(seen>0)return seen;return r.dc?n.grid:r.pin*chargedHours(c);}
+  function fullCost(c){var r=chargeRate(c.power),kwh=r.dc?Math.max(0,100-c.plugPct)/100*BATT/r.eff:r.pin*Math.max(0,(c.startAt-c.plugAt)/36e5+hoursToFull(c.startPct,c.power));return kwh*homePrice();}
   function chargeRing(start,cur){
     var C=2*Math.PI*50,a=C*start/100,b=C*Math.max(0,cur-start)/100,t=2*Math.PI*FLOOR/100;
     var out='<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" style="stroke:#1C2530" stroke-width="10"/>';
@@ -1042,12 +1049,20 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   });
   $('chFix').addEventListener('click',function(){
     var box=$('chFixBox'),open=box.hidden;box.hidden=!open;
-    if(open){var v=Math.max(FLOOR,Math.floor(chargeNow().pct));$('chFixPct').value=v;$('chFixOut').textContent=v+' %';}
+    if(open){var n=chargeNow(),v=Math.max(FLOOR,Math.floor(n.pct)),lm=Math.round(n.left*60);$('chFixPct').value=v;$('chFixOut').textContent=v+' %';$('chFixH').value='';$('chFixM').value='';$('chFixH').placeholder=String(Math.floor(lm/60));$('chFixM').placeholder=pad(lm%60);}
   });
   $('chFixPct').addEventListener('input',function(){$('chFixOut').textContent=this.value+' %';});
   $('chFixOk').addEventListener('click',function(){
     var v=Math.max(FLOOR,Number($('chFixPct').value));if(!isFinite(v))return;
-    S.charge.startPct=v;S.charge.startAt=Date.now();S.charge.plugPct=Math.min(S.charge.plugPct,v);$('chFixBox').hidden=true;saveCharge();
+    var c=S.charge,now=Date.now(),r=chargeRate(c.power),h=parseNum($('chFixH').value),m=parseNum($('chFixM').value);
+    var mins=(h>0?h*60:0)+(m>0?m:0),ef=NaN;
+    /* Learn the real charging speed: from the time left shown by the car, or else from how far it really went since the last reading */
+    if(!r.dc&&v<100){
+      if(mins>0)ef=((100-v)/100*BATT)/(mins/60)/r.pin;
+      else{var hrs=(now-c.startAt)/36e5;if(hrs>=0.5&&v>c.startPct&&c.startPct<100)ef=((v-c.startPct)/100*BATT)/hrs/r.pin;}
+      if(ef>=0.8&&ef<=1)c.eff=Math.round(ef*1000)/1000;
+    }
+    c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
   });
   $('chEnd').addEventListener('click',function(){
     var n=chargeNow(),seen=S.charge.kwhSeen||0,kwh=Math.round(chargeKwh(n)*10)/10,price=homePrice(),end=Date.now(),id=newId(),msg='';
