@@ -1261,22 +1261,52 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(pushSub&&Notification.permission==='granted'){note.textContent='Activées. Choisis quand les recevoir pendant une charge.';btn.textContent='Envoyer une notification test';}
     else{note.textContent='Le % et l\u2019heure de fin s\u2019affichent sur l\u2019écran verrouillé, aux moments que tu choisis.';btn.textContent='Activer les notifications';}
   }
+  /* Turning notifications on, step by step, with a clear message for the step that fails */
+  function withTimeout(p,ms,step){return Promise.race([p,new Promise(function(_,ko){setTimeout(function(){var e=new Error('timeout');e.step=step;ko(e);},ms);})]);}
+  function tagStep(step){return function(e){if(e&&typeof e==='object'&&!e.step){try{e.step=step;}catch(_){}}throw e;};}
+  function swReady(){
+    return navigator.serviceWorker.getRegistration('./').then(function(reg){
+      return reg||navigator.serviceWorker.register('sw.js',{scope:'./'});
+    }).then(function(reg){
+      if(reg.active)return reg;
+      return withTimeout(navigator.serviceWorker.ready,12000,'sw');
+    });
+  }
+  var PUSH_MSG={
+    denied:'Notifications refusées. Autorise-les dans Settings › Notifications › Énergie, puis réessaie.',
+    'default':'Tu n’as pas répondu à la demande d’autorisation. Réessaie et touche « Allow ».',
+    sw:'Le moteur de l’appli n’est pas encore prêt. Ferme complètement Énergie, rouvre-la et réessaie.',
+    key:'Le service de notifications ne répond pas. Vérifie ta connexion et réessaie.',
+    sub:'L’iPhone a refusé l’abonnement aux notifications.',
+    save:'Abonnement fait, mais l’envoi au service a échoué. Réessaie dans un instant.'
+  };
   $('pushBtn').addEventListener('click',function(){
     var note=$('pushNote'),btn=$('pushBtn');
-    if(pushSub&&Notification.permission==='granted'){btn.disabled=true;sendSchedule(true).then(function(ok){btn.disabled=false;note.textContent=ok?'Test envoyé : la notification arrive dans quelques secondes.':'Envoi impossible pour le moment. Vérifie ta connexion.';});return;}
-    var perm;try{perm=Notification.requestPermission();}catch(e){perm=Promise.resolve('denied');}
-    btn.disabled=true;note.textContent='Activation…';
+    if(pushSub&&Notification.permission==='granted'){btn.disabled=true;note.textContent='Envoi du test…';sendSchedule(true).then(function(ok){btn.disabled=false;note.textContent=ok?'Test envoyé : la notification arrive dans quelques secondes.':'Envoi impossible pour le moment. Vérifie ta connexion.';});return;}
+    var perm;try{perm=Notification.requestPermission();}catch(e){perm=Promise.resolve(Notification.permission);}
+    btn.disabled=true;note.textContent='Activation… (autorisation)';
+    var reg=null;
     Promise.resolve(perm).then(function(p){
-      if(p!=='granted')throw new Error('denied');
-      return Promise.all([navigator.serviceWorker.ready,fetch(PUSH_API+'?key').then(function(r){return r.json();})]);
-    }).then(function(res){
-      var reg=res[0],key=res[1]&&res[1].publicKey;
-      return reg.pushManager.getSubscription().then(function(sub){return sub||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});});
+      if(p!=='granted'){var e=new Error(p);e.step=(p==='denied'?'denied':'default');throw e;}
+      note.textContent='Activation… (moteur de l’appli)';
+      return swReady().catch(tagStep('sw'));
+    }).then(function(r){
+      reg=r;note.textContent='Activation… (service de notifications)';
+      return withTimeout(fetch(PUSH_API+'?key',{cache:'no-store'}).then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);return res.json();}),12000,'key').catch(tagStep('key'));
+    }).then(function(j){
+      if(!j||!j.publicKey){var e=new Error('no key');e.step='key';throw e;}
+      note.textContent='Activation… (abonnement)';
+      return reg.pushManager.getSubscription().then(function(sub){return sub||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(j.publicKey)});}).catch(tagStep('sub'));
     }).then(function(sub){
       pushSub=JSON.parse(JSON.stringify(sub));lsSet('energie-push-sub',pushSub);
-      return sendSchedule(true);
+      note.textContent='Activation… (envoi du test)';
+      return sendSchedule(true).then(function(ok){if(!ok){var e=new Error('post');e.step='save';throw e;}});
     }).then(function(){btn.disabled=false;renderPushSec();})
-    .catch(function(e){btn.disabled=false;note.textContent=(e&&e.message==='denied')?'Notifications refusées. Tu peux les autoriser dans Settings › Notifications › Énergie.':'Activation impossible pour le moment. Vérifie ta connexion et réessaie.';});
+    .catch(function(e){
+      btn.disabled=false;
+      var step=(e&&e.step)||'key',detail=e&&(e.name&&e.name!=='Error'?e.name+' ':'')+(e&&e.message&&e.message!==step?e.message:'');
+      note.textContent=(PUSH_MSG[step]||PUSH_MSG.key)+((step==='denied'||step==='default'||!detail)?'':' ('+String(detail).slice(0,80)+')');
+    });
   });
   if(window.STANDALONE&&'serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});}catch(e){}}
 
