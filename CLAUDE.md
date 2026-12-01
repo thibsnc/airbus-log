@@ -62,7 +62,8 @@
   /energie/). It keeps its data on the phone (localStorage "energie-db-v1", same calls as Claude's artifact database) and is
   also the Claude artifact https://claude.ai/artifact/3vfKQVx5bMSbScKbj84xWu (same file, real database there: run
   `python3 scripts/energie_to_artifact.py` and publish the output). Charge notifications reuse /api/push on aci-log.netlify.app
-  with id "energie-…" (no function change, no [netlify] deploy needed). Changes to energie/ do not need bump.py or verify.py.
+  with id "energie-…" (no function change, no [netlify] deploy needed). Changes to energie/ do not need bump.py or verify.py; run `python3 scripts/energie_bump.py` once per change set
+  to energie/index.html instead (version shown at the bottom of its Réglages, with "Mettre à jour" when version.json is newer).
 - Énergie mailbox (Claude → the owner's installed Énergie app, no Netlify): `energie/inbox.json` is published with the site and
   polled by the app (on open, when it comes back to the foreground, every minute). Each message is encrypted for the phone's
   own public key (ECDH P-256 + HKDF + AES-GCM), so the public file reveals nothing; `energie/box-keys.json` holds only public keys.

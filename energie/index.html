@@ -269,6 +269,8 @@ button{font:inherit;color:inherit}
 .set-sec[hidden]{display:none}
 .set-note{margin:0;font-size:13px;color:var(--muted)}
 .set-note:empty{display:none}
+.ver-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+.ver-row .linkbtn{font-size:14px}
 .nopts{display:grid;gap:12px;margin:2px 0 4px}
 .nopts[hidden]{display:none}
 .nrow{display:grid;gap:6px}
@@ -725,6 +727,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       </div>
       <p class="set-note" id="bakMsg"></p>
     </div>
+    <div class="ver-row"><span id="verLine"></span><button type="button" class="linkbtn" id="verUpd" hidden>Mettre à jour</button></div>
     <button type="button" class="btn primary" id="vizOk">OK</button>
   </div>
 </div>
@@ -1138,7 +1141,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function closeViz(){$('vizWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden)document.body.classList.remove('lock');}
   $('priceIn').addEventListener('input',function(){var v=parseNum(this.value);if(v>0&&v<1000){lsSet(LS_PRICE,Math.round(v*100)/100);renderCharge();}});
   $('priceIn').addEventListener('blur',function(){this.value=fmtIn(homePrice());});
-  $('vizBtn').addEventListener('click',function(){$('priceIn').value=fmtIn(homePrice());renderVizSheet();renderPushSec();renderBoxSec();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
+  $('vizBtn').addEventListener('click',function(){$('priceIn').value=fmtIn(homePrice());renderVizSheet();renderPushSec();renderBoxSec();renderVer();$('impBox').hidden=true;$('bakMsg').textContent='';$('vizWrap').hidden=false;document.body.classList.add('lock');});
   $('vizList').addEventListener('click',function(e){
     var b=e.target.closest('[data-v]');if(!b)return;
     vizStyle=Number(b.getAttribute('data-v'));try{localStorage.setItem('suivi-viz',String(vizStyle));}catch(err){}
@@ -1294,6 +1297,21 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     window.addEventListener('online',boxCheck);
     setInterval(function(){if(!document.hidden)boxCheck();},60000);
   }
+
+  /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
+  var APP_V=8,APP_D='2026-12-01T20:41';
+  function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
+  function renderVer(){
+    var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
+    line.textContent=base;upd.hidden=true;
+    if(!window.STANDALONE||isOffline())return;
+    fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+      if(!j||!(Number(j.v)>0))return;
+      if(Number(j.v)>APP_V){line.textContent=base+' · 1.'+j.v+' disponible';upd.hidden=false;}
+      else line.textContent=base+' · à jour ✓';
+    }).catch(function(){});
+  }
+  $('verUpd').addEventListener('click',function(){this.textContent='Mise à jour…';location.reload();});
 
   /* ---------- Backup: export everything as text, import it on another device or in the installed app ---------- */
   function exportData(){

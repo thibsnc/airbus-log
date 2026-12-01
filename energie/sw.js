@@ -1,5 +1,5 @@
 // Suivi énergie: works offline once opened, always fresh when online, and shows charge notifications.
-const CACHE = "energie-v4";
+const CACHE = "energie-v5";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/apple-touch-icon.png", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -30,7 +30,7 @@ self.addEventListener("fetch", (e) => {
   const scope = new URL(self.registration.scope);
   if (!url.pathname.startsWith(scope.pathname)) return;
   // Claude's mailbox must always come fresh from the network.
-  if (url.pathname.endsWith("/inbox.json")) return;
+  if (url.pathname.endsWith("/inbox.json") || url.pathname.endsWith("/version.json")) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const nav = req.mode === "navigate";
