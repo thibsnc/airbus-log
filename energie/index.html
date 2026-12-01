@@ -1242,13 +1242,16 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     items.sort(function(a,b){return a.at-b.at;});
     return items.slice(0,60);
   }
-  async function sendSchedule(test){
-    if(!pushSub)return;
+  /* Sends the schedule (and a test if asked). Resolves with the server answer: {http, ok, status (Apple's code for the test)} */
+  function postSchedule(test){
     var body={id:pushId(),subscription:pushSub,items:chargeItems()};
     if(test)body.test={title:'⚡ Suivi énergie',body:'Les notifications de charge sont actives sur cet iPhone.'};
-    try{var r=await fetch(PUSH_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});pushDirty=!r.ok;return r.ok;}
-    catch(e){pushDirty=true;return false;}
+    return fetch(PUSH_API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){
+      pushDirty=!r.ok;
+      return r.json().catch(function(){return {};}).then(function(j){j=j||{};j.http=r.status;return j;});
+    },function(e){pushDirty=true;throw e;});
   }
+  function sendSchedule(test){if(!pushSub)return Promise.resolve(false);return postSchedule(test).then(function(j){return j.http<300;},function(){return false;});}
   function schedulePush(){if(!pushSub)return;clearTimeout(pushTimer);pushTimer=setTimeout(function(){sendSchedule(false);},800);}
   window.addEventListener('online',function(){if(pushDirty)sendSchedule(false);});
   function renderPushSec(){
@@ -1278,31 +1281,48 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     sw:'Le moteur de l’appli n’est pas encore prêt. Ferme complètement Énergie, rouvre-la et réessaie.',
     key:'Le service de notifications ne répond pas. Vérifie ta connexion et réessaie.',
     sub:'L’iPhone a refusé l’abonnement aux notifications.',
-    save:'Abonnement fait, mais l’envoi au service a échoué. Réessaie dans un instant.'
+    save:'Le service de notifications n’a pas accepté la demande.',
+    apple:'Apple n’a pas transmis le test à l’iPhone.'
   };
+  function stepErr(step,detail){var e=new Error(detail||step);e.step=step;return e;}
+  /* The subscription the iPhone really has now (made if missing): never trust the copy kept on the phone */
+  function liveSub(){
+    var reg;
+    return swReady().catch(tagStep('sw')).then(function(r){reg=r;return reg.pushManager.getSubscription();}).then(function(sub){
+      if(sub)return sub;
+      return withTimeout(fetch(PUSH_API+'?key',{cache:'no-store'}).then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);return res.json();}),12000,'key').catch(tagStep('key')).then(function(j){
+        if(!j||!j.publicKey)throw stepErr('key','no key');
+        return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(j.publicKey)}).catch(tagStep('sub'));
+      });
+    }).then(function(sub){pushSub=JSON.parse(JSON.stringify(sub));lsSet('energie-push-sub',pushSub);return sub;});
+  }
+  /* Sends the test and checks Apple's answer; a subscription Apple no longer knows (404/410) is replaced once */
+  function pushTest(retried){
+    return postSchedule(true).catch(tagStep('key')).then(function(j){
+      if(j.http>=300)throw stepErr('save','HTTP '+j.http+(j.error?' '+j.error:''));
+      if(j.ok)return j;
+      if(!retried&&(j.status===404||j.status===410)){
+        return swReady().then(function(reg){return reg.pushManager.getSubscription();}).then(function(s){return s&&s.unsubscribe();})
+          .catch(function(){}).then(function(){pushSub=null;lsSet('energie-push-sub',null);return liveSub();}).then(function(){return pushTest(true);});
+      }
+      throw stepErr('apple','code '+(j.status||0));
+    });
+  }
   $('pushBtn').addEventListener('click',function(){
     var note=$('pushNote'),btn=$('pushBtn');
-    if(pushSub&&Notification.permission==='granted'){btn.disabled=true;note.textContent='Envoi du test…';sendSchedule(true).then(function(ok){btn.disabled=false;note.textContent=ok?'Test envoyé : la notification arrive dans quelques secondes.':'Envoi impossible pour le moment. Vérifie ta connexion.';});return;}
     var perm;try{perm=Notification.requestPermission();}catch(e){perm=Promise.resolve(Notification.permission);}
     btn.disabled=true;note.textContent='Activation… (autorisation)';
-    var reg=null;
     Promise.resolve(perm).then(function(p){
-      if(p!=='granted'){var e=new Error(p);e.step=(p==='denied'?'denied':'default');throw e;}
-      note.textContent='Activation… (moteur de l’appli)';
-      return swReady().catch(tagStep('sw'));
-    }).then(function(r){
-      reg=r;note.textContent='Activation… (service de notifications)';
-      return withTimeout(fetch(PUSH_API+'?key',{cache:'no-store'}).then(function(res){if(!res.ok)throw new Error('HTTP '+res.status);return res.json();}),12000,'key').catch(tagStep('key'));
-    }).then(function(j){
-      if(!j||!j.publicKey){var e=new Error('no key');e.step='key';throw e;}
+      if(p!=='granted')throw stepErr(p==='denied'?'denied':'default',p);
       note.textContent='Activation… (abonnement)';
-      return reg.pushManager.getSubscription().then(function(sub){return sub||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(j.publicKey)});}).catch(tagStep('sub'));
-    }).then(function(sub){
-      pushSub=JSON.parse(JSON.stringify(sub));lsSet('energie-push-sub',pushSub);
-      note.textContent='Activation… (envoi du test)';
-      return sendSchedule(true).then(function(ok){if(!ok){var e=new Error('post');e.step='save';throw e;}});
-    }).then(function(){btn.disabled=false;renderPushSec();})
-    .catch(function(e){
+      return liveSub();
+    }).then(function(){
+      note.textContent='Envoi du test…';
+      return pushTest(false);
+    }).then(function(){
+      btn.disabled=false;renderPushSec();
+      note.textContent='Test envoyé ✓ La notification arrive dans quelques secondes.';
+    }).catch(function(e){
       btn.disabled=false;
       var step=(e&&e.step)||'key',detail=e&&(e.name&&e.name!=='Error'?e.name+' ':'')+(e&&e.message&&e.message!==step?e.message:'');
       note.textContent=(PUSH_MSG[step]||PUSH_MSG.key)+((step==='denied'||step==='default'||!detail)?'':' ('+String(detail).slice(0,80)+')');

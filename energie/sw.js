@@ -1,9 +1,10 @@
 // Suivi énergie: works offline once opened, always fresh when online, and shows charge notifications.
-const CACHE = "energie-v2";
+const CACHE = "energie-v3";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/apple-touch-icon.png", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // One missing file must never stop the worker from installing (no worker = no notifications).
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("energie-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -54,7 +55,7 @@ self.addEventListener("push", (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "Suivi énergie", body: e.data ? e.data.text() : "" }; }
   const tag = d.tag && String(d.tag).startsWith("ch-") ? "charge" : (d.tag || undefined);
   e.waitUntil(self.registration.showNotification(d.title || "Suivi énergie", {
-    body: d.body || "", tag, renotify: true, icon: "./icons/icon-192.png", badge: "./icons/icon-192.png", data: { url: "./" },
+    body: d.body || "", tag, icon: "./icons/icon-192.png", badge: "./icons/icon-192.png", data: { url: "./" },
   }));
 });
 self.addEventListener("notificationclick", (e) => {
