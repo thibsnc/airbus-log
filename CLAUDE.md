@@ -63,3 +63,11 @@
   also the Claude artifact https://claude.ai/artifact/3vfKQVx5bMSbScKbj84xWu (same file, real database there: run
   `python3 scripts/energie_to_artifact.py` and publish the output). Charge notifications reuse /api/push on aci-log.netlify.app
   with id "energie-…" (no function change, no [netlify] deploy needed). Changes to energie/ do not need bump.py or verify.py.
+- Énergie mailbox (Claude → the owner's installed Énergie app, no Netlify): `energie/inbox.json` is published with the site and
+  polled by the app (on open, when it comes back to the foreground, every minute). Each message is encrypted for the phone's
+  own public key (ECDH P-256 + HKDF + AES-GCM), so the public file reveals nothing; `energie/box-keys.json` holds only public keys.
+  Register the phone once with `node scripts/energie_send.mjs --add "<code EK1.… the owner pastes>"`, then send updates with
+  `node scripts/energie_send.mjs payload.json` and push to main (live in ~2 min). When the owner sends a photo of the car's charge
+  screen: payload `{msg, charge:{startPct, startAt: time of the photo in ms, power, eff}}` with
+  eff = ((100−pct)/100 × 29.58) / (minutes left / 60) / kW (keep it only if 0.8–1). The app applies a charge reading only if it
+  is newer than its own; `pleins:[{id,data}]` adds fill-ups (e.g. from a receipt photo), `del:[id]` removes them.

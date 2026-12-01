@@ -1278,7 +1278,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function renderBoxSec(){
     var sec=$('boxSec');if(!boxOk()){sec.hidden=true;return;}
     sec.hidden=false;var linked=!!lsGet(BOX_LINKED);
-    $('boxNote').textContent=linked?'Reliée à Claude ✓ Envoie-lui une photo de l’écran de charge : l’appli se met à jour toute seule.':'Envoie ce code à Claude une seule fois.';
+    $('boxNote').textContent=linked?'Reliée à Claude ✓':'Envoie ce code à Claude une seule fois.';
     $('boxBtn').hidden=linked;
   }
   $('boxBtn').addEventListener('click',function(){
