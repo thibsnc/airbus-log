@@ -226,6 +226,9 @@ button{font:inherit;color:inherit}
 .hist-sum div{border:1px solid var(--line);border-radius:12px;padding:9px 10px;background:#0F151C;display:grid;gap:1px;min-width:0}
 .hist-sum b{font-family:var(--display);font-weight:600;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .hist-sum span{font-size:12px;color:var(--muted)}
+.hcons{margin:8px 2px 0;font-size:13px;color:var(--muted);line-height:1.45}
+.hcons b{color:var(--ink);font-weight:600}
+.hkm{color:#4ADE80}
 .hist-list{display:grid;gap:8px;overflow:auto;max-height:46vh;padding-right:2px}
 .hrow{border:1px solid var(--line);border-radius:14px;background:#0F151C}
 .hmain{all:unset;box-sizing:border-box;width:100%;display:grid;gap:7px;padding:11px 12px;cursor:pointer;border-radius:14px}
@@ -593,7 +596,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
           </div>
         </div>
         <div class="fold" id="foldSetup">
-          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldSetupBody"><span class="t">Puissance et heure</span><span class="c" id="foldSetupSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldSetupBody"><span class="t">Puissance, heure et km</span><span class="c" id="foldSetupSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           <div class="fold-body" id="foldSetupBody" hidden>
             <div class="field">
               <span class="flabel" id="chPowerLab">Puissance de la borne</span>
@@ -603,6 +606,10 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
             <div class="field">
               <label for="chStart">Branché à</label>
               <input type="time" id="chStart">
+            </div>
+            <div class="field">
+              <label for="chOdo">Kilométrage</label>
+              <input type="text" id="chOdo" inputmode="numeric" autocomplete="off" class="odo-in">
             </div>
           </div>
         </div>
@@ -621,9 +628,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
           <div class="cst"><span class="eyebrow">Autonomie</span><b id="chRange">—</b><span>au-dessus de 25 %</span></div>
         </div>
         <div class="fold" id="foldLive">
-          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldLiveBody"><span class="t">Puissance et heure</span><span class="c" id="foldLiveSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button type="button" class="fold-head" aria-expanded="false" aria-controls="foldLiveBody"><span class="t">Puissance, heure et km</span><span class="c" id="foldLiveSum"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           <div class="fold-body" id="foldLiveBody" hidden>
             <div class="field"><span class="flabel" id="chPowerLiveLab">Puissance de la borne</span><div class="chips" id="chPowerLive" role="radiogroup" aria-labelledby="chPowerLiveLab"><button type="button" role="radio" data-p="1.8" aria-checked="false">1,8<small>kW</small></button><button type="button" role="radio" data-p="3.6" aria-checked="false">3,6<small>kW</small></button><button type="button" role="radio" data-p="7" aria-checked="false">7<small>kW</small></button><button type="button" role="radio" data-p="11" aria-checked="false">11<small>kW</small></button><button type="button" role="radio" data-p="22" aria-checked="false">22<small>kW</small></button><button type="button" role="radio" data-p="40" aria-checked="false">40<small>kW</small></button></div></div>
+            <div class="field">
+              <label for="chOdoLive">Kilométrage</label>
+              <input type="text" id="chOdoLive" inputmode="numeric" autocomplete="off" class="odo-in">
+            </div>
         <p class="ch-meta" id="chMeta"></p>
           </div>
         </div>
@@ -715,6 +726,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     <div class="grab" aria-hidden="true"></div>
     <div class="hist-head"><h3 id="histTitle">Historique des charges</h3><button type="button" class="linkbtn" id="histCopy">Copier</button></div>
     <div class="hist-sum" id="histSum"></div>
+    <p class="hcons" id="histCons" hidden></p>
     <div class="hist-list" id="histList"></div>
     <button type="button" class="btn" id="histClose">Fermer</button>
   </div>
@@ -969,7 +981,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     c=c&&typeof c==='object'?c:{};var p=Number(c.power);
     var sp=Math.min(100,Math.max(FLOOR,isFinite(Number(c.startPct))?Number(c.startPct):FLOOR)),sa=Number(c.startAt)||0;
     var pp=Number(c.plugPct),pa=Number(c.plugAt);
-    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.8&&Number(c.eff)<=1)?Number(c.eff):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,updatedAt:Number(c.updatedAt)||0};
+    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.8&&Number(c.eff)<=1)?Number(c.eff):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,odo:Number(c.odo)>0&&Number(c.odo)<2e6?Math.round(Number(c.odo)):0,updatedAt:Number(c.updatedAt)||0};
   }
   function pushCharge(){
     if(!S.db){chargeDirty=true;return;}
@@ -998,7 +1010,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function chargeNow(){
     var c=S.charge,pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5),r=chargeRate(c.power);
     var added=Math.max(0,pct-c.plugPct)/100*BATT;
-    return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:added/r.eff,km:added/KWH_KM,range:Math.max(0,pct-FLOOR)/100*BATT/KWH_KM};
+    return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:added/r.eff,km:added/kwhPerKm(),range:Math.max(0,pct-FLOOR)/100*BATT/kwhPerKm()};
   }
   /* Home price per kWh (what the meter counts, losses included) */
   var LS_PRICE='energie-kwh-price';
@@ -1031,14 +1043,15 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       $('chPctOut').textContent=sp+' %';
       $('chRingSetup').innerHTML=chargeRing(sp,sp);
       var hrs=hoursToFull(sp,c.power);
-      $('foldSetupSum').textContent=nf1.format(c.power)+' kW · '+($('chStart').value||nowHM());
+      $('foldSetupSum').textContent=nf1.format(c.power)+' kW · '+($('chStart').value||nowHM());odoHint();
       $('chPreview').textContent=sp>=100?'Batterie déjà pleine.':'Plein (100 %) vers '+fmtClock(startFromInput()+hrs*36e5)+' · '+fmtDur(hrs)+' de charge';
       $('tabPct').hidden=true;
       return;
     }
     var n=chargeNow(),shown=Math.floor(n.pct);
     if(n.pct>=100){setTimeout(function(){endCharge(true);},0);}
-    $('foldLiveSum').textContent=nf1.format(c.power)+' kW · '+fmtClock(c.plugAt);
+    $('foldLiveSum').textContent=nf1.format(c.power)+' kW · '+fmtClock(c.plugAt)+(c.odo?' · '+nf0.format(c.odo)+' km':'');
+    if(document.activeElement!==$('chOdoLive'))$('chOdoLive').value=c.odo?String(c.odo):'';odoHint();
     renderViz(n,c);
     if(n.pct>=100){
       var doneAt=c.startAt+hoursToFull(c.startPct,c.power)*36e5;
@@ -1110,10 +1123,16 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   };}
   $('chPower').addEventListener('click',onChip('setup'));
   $('chPowerLive').addEventListener('click',onChip('live'));
+  function lastOdo(){
+    var m=0;S.hist.forEach(function(h){if(h.odo>m)m=h.odo;});S.entries.forEach(function(e){if(e.km>m)m=e.km;});return m;
+  }
+  function odoHint(){var m=lastOdo(),t=m?'dernier : '+nf0.format(m)+' km':'km au compteur';$('chOdo').placeholder=t;$('chOdoLive').placeholder=t;}
+  $('chOdoLive').addEventListener('change',function(){var od=parseNum(this.value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;saveCharge();});
   $('chGo').addEventListener('click',function(){
     var sp=Number($('chPct').value);
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=startFromInput();
     S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;
+    var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
     chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
   });
   $('chFix').addEventListener('click',function(){
@@ -1140,16 +1159,16 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     /* tapped after the battery was full (e.g. the next morning): the charge ended when it reached 100 % */
     var end=Date.now();if(n.pct>=100)end=Math.min(end,S.charge.startAt+hoursToFull(S.charge.startPct,S.charge.power)*36e5);
     if(n.added>=0.1||seen>0){
-      queue({op:'set',col:'charges',id:id,data:{plugAt:S.charge.plugAt,endAt:end,plugPct:Math.round(S.charge.plugPct),endPct:Math.floor(n.pct),kwhBatt:Math.round(n.added*10)/10,kwhGrid:kwh,fromCharger:seen>0,power:S.charge.power,price:price,cost:cost}});
+      queue({op:'set',col:'charges',id:id,data:{plugAt:S.charge.plugAt,endAt:end,plugPct:Math.round(S.charge.plugPct),endPct:Math.floor(n.pct),kwhBatt:Math.round(n.added*10)/10,kwhGrid:kwh,fromCharger:seen>0,power:S.charge.power,price:price,cost:cost,odo:S.charge.odo||0}});
       if(kwh>=0.1&&S.canWrite){
         var d=new Date(end),day=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),iso=d.toISOString();
-        queue({op:'set',id:id,data:{date:day,type:'elec',qty:kwh,unit:price,total:cost,note:'Charge maison',home:true,createdAt:iso,updatedAt:iso,km:null,full:false}});
+        queue({op:'set',id:id,data:{date:day,type:'elec',qty:kwh,unit:price,total:cost,note:'Charge maison',home:true,createdAt:iso,updatedAt:iso,km:S.charge.odo||null,full:!!S.charge.odo&&Math.floor(n.pct)>=100}});
         S.year=d.getFullYear();S.open.add(d.getMonth());
         msg='Ajoutée aux dépenses : '+nf1.format(kwh)+' kWh · '+xpf(cost);
       }
     }
     if(auto)msg='Charge terminée à 100 %'+(msg?' · '+msg.charAt(0).toLowerCase()+msg.slice(1):'');
-    S.charge.active=false;S.charge.kwhSeen=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent=msg;saveCharge();render();
+    S.charge.active=false;S.charge.kwhSeen=0;S.charge.odo=0;$('chPct').value=FLOOR;$('chFixBox').hidden=true;$('chPhotoMsg').textContent=msg;saveCharge();render();
     ending=false;
     if(auto&&msg){setStatus(msg,'info');setTimeout(function(){if(S.baseMsg===msg)setStatus('');},20000);}
     if(msg)setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},auto?20000:10000);
@@ -1227,7 +1246,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var pa=Number(d.plugAt),ea=Number(d.endAt),pp=Number(d.plugPct),ep=Number(d.endPct);
     if(!(pa>0&&ea>=pa&&isFinite(pp)&&isFinite(ep)))return null;
     var kg=Number(d.kwhGrid)||0,pr=Number(d.price)>0?Number(d.price):0;
-    return {id:String(id),plugAt:pa,endAt:ea,plugPct:pp,endPct:ep,kwhBatt:Number(d.kwhBatt)||0,kwhGrid:kg,fromCharger:d.fromCharger===true,power:Number(d.power)||0,price:pr,cost:Number(d.cost)>=0&&d.cost!=null?Number(d.cost):Math.round(kg*(pr||homePrice()))};
+    return {id:String(id),odo:Number(d.odo)>0?Number(d.odo):0,plugAt:pa,endAt:ea,plugPct:pp,endPct:ep,kwhBatt:Number(d.kwhBatt)||0,kwhGrid:kg,fromCharger:d.fromCharger===true,power:Number(d.power)||0,price:pr,cost:Number(d.cost)>=0&&d.cost!=null?Number(d.cost):Math.round(kg*(pr||homePrice()))};
   }
   function subscribeHist(){
     try{
@@ -1239,6 +1258,18 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }catch(e){}
   }
   var histOpen=null;
+  /* Driving between two charges: km on the odometer and the battery used (end % of one charge -> % at the next plug-in).
+     More than 12 km/kWh means the engine ran too (hybrid): the distance is shown, the consumption is left out. */
+  var drvCache=null,drvKey='';
+  function drives(){
+    var key=S.hist.map(function(h){return h.id+':'+h.odo;}).join(',');if(drvCache&&key===drvKey)return drvCache;
+    var h=S.hist.slice().sort(function(a,b){return a.endAt-b.endAt;}),out={},km=0,kwh=0,i;
+    for(i=1;i<h.length;i++){var a=h[i-1],b=h[i];if(!(a.odo>0&&b.odo>a.odo))continue;
+      var d=b.odo-a.odo,used=(a.endPct-b.plugPct)/100*BATT,kk=used>=0.5?d/used:0;
+      out[b.id]={km:d,kmkwh:kk>=2&&kk<=12?kk:0};if(kk>=2&&kk<=12){km+=d;kwh+=used;}}
+    drvCache={by:out,kmkwh:kwh>0?km/kwh:0,km:km};drvKey=key;return drvCache;
+  }
+  function kwhPerKm(){var m=drives().kmkwh;return m>0?1/m:KWH_KM;}
   function renderHist(){
     var list=S.hist,now=new Date(),ym=now.getFullYear()*12+now.getMonth();
     function mk(h){var d=new Date(h.endAt);return d.getFullYear()*12+d.getMonth();}
@@ -1246,6 +1277,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var kwh=month.reduce(function(t,h){return t+h.kwhGrid;},0),cost=month.reduce(function(t,h){return t+h.cost;},0);
     $('histSum').innerHTML='<div><b>'+month.length+'</b><span>charge'+(month.length>1?'s':'')+' ce mois</span></div><div><b>'+esc(nf1.format(kwh))+'</b><span>kWh ce mois</span></div><div><b>'+esc(nf0.format(Math.round(cost)))+'</b><span>XPF ce mois</span></div>';
     $('histCopy').hidden=!list.length;
+    var dv=drives(),cons=$('histCons');cons.hidden=!(dv.kmkwh>0);
+    if(dv.kmkwh>0)cons.innerHTML='Consommation mesurée : <b>'+esc(nf1.format(dv.kmkwh))+' km/kWh</b> · <b>'+esc(nf1.format(homePrice()/dv.kmkwh))+' XPF/km</b> à la maison · ≈ <b>'+esc(nf0.format(dv.kmkwh*BATT*(100-FLOOR)/100))+' km</b> avec une batterie pleine';
     if(!list.length){$('histList').innerHTML='<p class="hnone">Aucune charge terminée pour l’instant.</p>';return;}
     var out='',cur=null;
     list.forEach(function(h){
@@ -1260,7 +1293,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       out+='<div class="hrow'+(S.pending[h.id]?' pend':'')+'"><button type="button" class="hmain" data-id="'+esc(h.id)+'" aria-expanded="'+(histOpen===h.id)+'">'+
         '<span class="hl1"><b>'+esc(day)+'</b><em>'+esc(xpf(h.cost))+'</em></span>'+
         '<span class="hbar"><i style="left:0;width:'+h.plugPct+'%;background:#1F4A33"></i><i style="left:'+h.plugPct+'%;width:'+Math.max(0,h.endPct-h.plugPct)+'%;background:#4ADE80"></i></span>'+
-        '<span class="hl2">'+Math.round(h.plugPct)+' → '+Math.round(h.endPct)+' % · '+t1+' → '+t2+' · '+esc(nf1.format(h.kwhGrid))+' kWh'+(h.fromCharger?' (borne)':'')+' · '+esc(nf1.format(h.power))+' kW'+(S.pending[h.id]?' · en attente d’envoi':'')+'</span></button>'+
+        '<span class="hl2">'+Math.round(h.plugPct)+' → '+Math.round(h.endPct)+' % · '+t1+' → '+t2+' · '+esc(nf1.format(h.kwhGrid))+' kWh'+(h.fromCharger?' (borne)':'')+' · '+esc(nf1.format(h.power))+' kW'+(S.pending[h.id]?' · en attente d’envoi':'')+'</span>'+
+        (dv.by[h.id]?'<span class="hl2 hkm">'+esc(nf0.format(dv.by[h.id].km))+' km depuis la charge d’avant'+(dv.by[h.id].kmkwh?' · '+esc(nf1.format(dv.by[h.id].kmkwh))+' km/kWh':'')+'</span>':'')+'</button>'+
         '<div class="hdel"'+(histOpen===h.id?'':' hidden')+'><button type="button" class="btn danger" data-del="'+esc(h.id)+'">Supprimer cette charge</button></div></div>';
     });
     $('histList').innerHTML=out;
@@ -1368,7 +1402,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=12,APP_D='2026-12-02T17:51';
+  var APP_V=13,APP_D='2026-12-03T07:26';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
