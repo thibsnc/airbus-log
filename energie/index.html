@@ -1368,7 +1368,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=11,APP_D='2026-12-01T21:06';
+  var APP_V=12,APP_D='2026-12-02T17:51';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1864,6 +1864,193 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
 
   /* ---------- Photo: read a receipt, pump or charger screen with Claude and fill the form ---------- */
   var SAMPLE=null,photoBusy=false;
+  /* ---------- Photo reading on the phone itself (installed app, no Claude): Tesseract OCR, as in ACI LOG.
+     Car screen: find the screen in the photo, straighten it, keep the bright text, then read it as a whole
+     and region by region (the BYD charge page always puts the % in the middle, the power bottom left,
+     the time left on the right, the clock top left). Receipts: read whole, then pick litres/kWh, price, total. ---------- */
+  var OCR_ON=!!window.STANDALONE,ocrW=null;
+  function loadScript(src){return new Promise(function(ok,ko){var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=function(){ko(new Error('script'));};document.head.appendChild(s);});}
+  async function ocrWorker(step){
+    if(!window.Tesseract){step('Chargement du lecteur (première fois)…');await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');}
+    if(!ocrW){step('Préparation…');ocrW=await Tesseract.createWorker('eng');}
+    return ocrW;
+  }
+  async function ocrText(cv,psm,wl,step){
+    var w=await ocrWorker(step);
+    await w.setParameters({tessedit_pageseg_mode:String(psm),tessedit_char_whitelist:wl||''});
+    var r=await w.recognize(cv);return (r&&r.data&&r.data.text)||'';
+  }
+  function mkCanvas(w,h){var c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+  async function photoCanvas(file,max){
+    var bmp=await createImageBitmap(file),k=Math.min(1,max/Math.max(bmp.width,bmp.height));
+    var c=mkCanvas(Math.round(bmp.width*k),Math.round(bmp.height*k));c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return c;
+  }
+  /* The car screen: the biggest light blue-grey area. Returns its 4 corners (TL, TR, BR, BL) in canvas pixels, or null. */
+  function screenQuad(src){
+    var k=Math.min(1,480/Math.max(src.width,src.height)),w=Math.round(src.width*k),h=Math.round(src.height*k);
+    var c=mkCanvas(w,h),g=c.getContext('2d');g.drawImage(src,0,0,w,h);
+    var p=g.getImageData(0,0,w,h).data,n=w*h,L=new Float32Array(n),i,j;
+    for(i=0,j=0;j<n;i+=4,j++)L[j]=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+    var sorted=Array.prototype.slice.call(L).sort(function(a,b){return a-b;}),th=Math.max(50,Math.min(110,sorted[Math.floor(n*0.45)]));
+    var m=new Uint8Array(n);
+    for(i=0,j=0;j<n;i+=4,j++){var r=p[i],gg=p[i+1],b=p[i+2];m[j]=(L[j]>th&&b-r>2&&Math.max(r,gg,b)-Math.min(r,gg,b)<70)?1:0;}
+    function erode(a){var o=new Uint8Array(n);for(var y=1;y<h-1;y++)for(var x=1;x<w-1;x++){var q=y*w+x;o[q]=a[q]&a[q-1]&a[q+1]&a[q-w]&a[q+w];}return o;}
+    m=erode(erode(m));
+    var seen=new Uint8Array(n),best=null,stack=new Int32Array(n);
+    for(var s0=0;s0<n;s0++){
+      if(!m[s0]||seen[s0])continue;
+      var top=0,cnt=0,c0=[1e9,0],c1=[-1e9,0],c2=[-1e9,0],c3=[1e9,0];stack[top++]=s0;seen[s0]=1;
+      while(top){var q=stack[--top],x=q%w,y=(q-x)/w;cnt++;
+        if(x+y<c0[0])c0=[x+y,q];if(x-y>c1[0])c1=[x-y,q];if(x+y>c2[0])c2=[x+y,q];if(x-y<c3[0])c3=[x-y,q];
+        if(x>0&&m[q-1]&&!seen[q-1]){seen[q-1]=1;stack[top++]=q-1;}if(x<w-1&&m[q+1]&&!seen[q+1]){seen[q+1]=1;stack[top++]=q+1;}
+        if(y>0&&m[q-w]&&!seen[q-w]){seen[q-w]=1;stack[top++]=q-w;}if(y<h-1&&m[q+w]&&!seen[q+w]){seen[q+w]=1;stack[top++]=q+w;}}
+      if(!best||cnt>best.n)best={n:cnt,q:[c0[1],c1[1],c2[1],c3[1]]};
+    }
+    if(!best||best.n<0.08*n)return null;
+    var pts=best.q.map(function(q){var x=q%w;return [(x+0.5)/k,((q-x)/w+0.5)/k];});
+    var d=function(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1]);};
+    if(Math.min(d(pts[0],pts[1]),d(pts[1],pts[2]),d(pts[2],pts[3]),d(pts[3],pts[0]))<0.15*Math.max(src.width,src.height))return null;
+    return pts;
+  }
+  /* Straighten: map the quad onto a W x H rectangle (homography solved from the 4 corners). */
+  function warpQuad(src,quad,W,H){
+    var dst=[[0,0],[W,0],[W,H],[0,H]],A=[],B=[],i,j,k;
+    for(i=0;i<4;i++){var x=dst[i][0],y=dst[i][1],X=quad[i][0],Y=quad[i][1];
+      A.push([x,y,1,0,0,0,-X*x,-X*y]);B.push(X);A.push([0,0,0,x,y,1,-Y*x,-Y*y]);B.push(Y);}
+    for(i=0;i<8;i++){var piv=i;for(j=i+1;j<8;j++)if(Math.abs(A[j][i])>Math.abs(A[piv][i]))piv=j;
+      var t=A[i];A[i]=A[piv];A[piv]=t;t=B[i];B[i]=B[piv];B[piv]=t;
+      for(j=i+1;j<8;j++){var f=A[j][i]/A[i][i];for(k=i;k<8;k++)A[j][k]-=f*A[i][k];B[j]-=f*B[i];}}
+    var h=new Array(8);for(i=7;i>=0;i--){var s=B[i];for(k=i+1;k<8;k++)s-=A[i][k]*h[k];h[i]=s/A[i][i];}
+    var sw=src.width,sh=src.height,sp=src.getContext('2d').getImageData(0,0,sw,sh).data;
+    var out=mkCanvas(W,H),og=out.getContext('2d'),od=og.createImageData(W,H),o=od.data;
+    for(var y2=0;y2<H;y2++)for(var x2=0;x2<W;x2++){
+      var den=h[6]*x2+h[7]*y2+1,sx=(h[0]*x2+h[1]*y2+h[2])/den,sy=(h[3]*x2+h[4]*y2+h[5])/den,q2=(y2*W+x2)*4;
+      if(sx<0||sy<0||sx>=sw-1||sy>=sh-1){o[q2]=o[q2+1]=o[q2+2]=255;o[q2+3]=255;continue;}
+      var x0=sx|0,y0=sy|0,fx=sx-x0,fy=sy-y0,a=(y0*sw+x0)*4,b2=a+4,c=a+sw*4,d2=c+4;
+      for(var ch=0;ch<3;ch++)o[q2+ch]=(sp[a+ch]*(1-fx)+sp[b2+ch]*fx)*(1-fy)+(sp[c+ch]*(1-fx)+sp[d2+ch]*fx)*fy;
+      o[q2+3]=255;}
+    og.putImageData(od,0,0);return out;
+  }
+  /* Bright text on a grey screen (or dark text on paper, dark=true) -> black text on white, local adaptive threshold. */
+  function binarize(src,dlt,dark){
+    var W=src.width,H=src.height,c=mkCanvas(W,H),g=c.getContext('2d');g.drawImage(src,0,0);
+    var d=g.getImageData(0,0,W,H),p=d.data,L=new Float32Array(W*H),I=new Float64Array((W+1)*(H+1)),x,y;
+    for(var i=0,j=0;i<p.length;i+=4,j++)L[j]=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+    for(y=0;y<H;y++){var row=0;for(x=0;x<W;x++){row+=L[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+row;}}
+    var r=Math.max(7,Math.round(Math.max(W,H)/80));
+    for(y=0;y<H;y++)for(x=0;x<W;x++){
+      var ax=Math.max(0,x-r),ay=Math.max(0,y-r),bx=Math.min(W,x+r+1),by=Math.min(H,y+r+1);
+      var mean=(I[by*(W+1)+bx]-I[ay*(W+1)+bx]-I[by*(W+1)+ax]+I[ay*(W+1)+ax])/((bx-ax)*(by-ay)),v=L[y*W+x];
+      var ink=dark?v<mean-dlt:v>mean+dlt,q=(y*W+x)*4;p[q]=p[q+1]=p[q+2]=ink?0:255;p[q+3]=255;}
+    g.putImageData(d,0,0);return c;
+  }
+  function cropPad(src,r,scale){
+    var W=src.width,H=src.height,x=Math.round(r[0]*W),y=Math.round(r[1]*H),w=Math.round((r[2]-r[0])*W),h=Math.round((r[3]-r[1])*H),s=scale||1;
+    var c=mkCanvas(Math.round(w*s)+40,Math.round(h*s)+40),g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    g.drawImage(src,x,y,w,h,20,20,Math.round(w*s),Math.round(h*s));return c;
+  }
+  /* Part of the straightened screen, grey and inverted (white text -> dark), contrast stretched, scaled, white margin */
+  function greyCrop(src,r,scale){
+    var W=src.width,H=src.height,x=Math.round(r[0]*W),y=Math.round(r[1]*H),w=Math.round((r[2]-r[0])*W),h=Math.round((r[3]-r[1])*H),s=scale||1;
+    var c=mkCanvas(Math.round(w*s),Math.round(h*s)),g=c.getContext('2d');g.drawImage(src,x,y,w,h,0,0,c.width,c.height);
+    var d=g.getImageData(0,0,c.width,c.height),p=d.data,n=p.length/4,L=new Float32Array(n),i,j;
+    for(i=0,j=0;j<n;i+=4,j++)L[j]=255-(0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]);
+    var srt=Array.prototype.slice.call(L).sort(function(a,b){return a-b;}),lo=srt[Math.floor(n*0.02)],hi=srt[Math.floor(n*0.98)],k=255/Math.max(1,hi-lo);
+    for(i=0,j=0;j<n;i+=4,j++){var v=Math.max(0,Math.min(255,(L[j]-lo)*k));p[i]=p[i+1]=p[i+2]=v;p[i+3]=255;}
+    g.putImageData(d,0,0);
+    var o=mkCanvas(c.width+40,c.height+40),og=o.getContext('2d');og.fillStyle='#fff';og.fillRect(0,0,o.width,o.height);og.drawImage(c,20,20);return o;
+  }
+  /* "2 H 48 Min" as read: "2 48", "2.48", "248", "2248" / "2048" (the small H read as a digit) -> minutes */
+  function parseLeft(tx){
+    var g=String(tx).match(/\d+/g),h,m;if(!g)return 0;
+    if(g.length>=2){h=g[0];m=g[1];if(h.length===2&&+h>12)h=h[0];}
+    else{var D=g[0];if(D.length===3){h=D[0];m=D.slice(1);}else if(D.length===4){h=D[0];m=D.slice(2);}else if(D.length===5){h=D.slice(0,2);m=D.slice(3);}else return 0;}
+    if(m.length!==2||+m>59||+h>12)return 0;return (+h)*60+(+m);
+  }
+  function rotated(src,deg){
+    var a=deg*Math.PI/180,W=src.width,H=src.height,cw=Math.round(Math.abs(W*Math.cos(a))+Math.abs(H*Math.sin(a))),chh=Math.round(Math.abs(W*Math.sin(a))+Math.abs(H*Math.cos(a)));
+    var c=mkCanvas(cw,chh),g=c.getContext('2d');g.fillStyle='#808080';g.fillRect(0,0,cw,chh);g.translate(cw/2,chh/2);g.rotate(a);g.drawImage(src,-W/2,-H/2);return c;
+  }
+  /* What a reading of the car screen says */
+  var RX_PCT=/(?:^|[^\d])(\d{2,3})\s*%/,RX_KW=/(\d{1,2}[.,]\d)\s*k?\s*[wW]/,RX_LEFT=/(?:^|[^\d])(\d{1,2})\s*[hHnN]\s*(\d{2})(?!\d)/,RX_CLOCK=/(?:^|[^\d])([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d)/;
+  function pctVotes(text,votes){
+    (String(text).match(/\d+/g)||[]).forEach(function(t){
+      var v=NaN;if(t.length===2)v=+t;else if(t.length===3)v=t==='100'?100:+t.slice(0,2);
+      if(v>=FLOOR&&v<=100)votes[v]=(votes[v]||0)+1;});
+  }
+  function clockAt(h,m){var d=new Date();d.setHours(h,m,0,0);var t=d.getTime();if(t>Date.now()+10*60000)t-=864e5;return Date.now()-t<12*36e5?t:0;}
+  async function readChargeScreen(file,step){
+    var src=await photoCanvas(file,2000),quad=screenQuad(src),n=0,res={},votes={};
+    var say=function(){n++;step('Lecture de la photo… ('+n+')');};
+    if(quad){
+      var wq=warpQuad(src,quad,1800,750),bin=binarize(wq,22),lefts={};
+      say();var t=await ocrText(bin,11,'',step);
+      var m=RX_PCT.exec(t);if(m)pctVotes(m[1],votes);
+      m=RX_KW.exec(t);if(m)res.power_kw=parseNum(m[1]);
+      m=RX_CLOCK.exec(t);if(m)res.at=clockAt(+m[1],+m[2]);
+      var NUM='0123456789%.,:hHnN ';
+      /* [field, region, image (bin = thresholded, grey = inverted grey), scale, page mode]; bold digits read better in grey */
+      var regions=[
+        ['pct',[0.42,0.38,0.56,0.56],'bin',1,8],['pct',[0.43,0.40,0.54,0.53],'bin',1,8],['pct',[0.42,0.38,0.56,0.56],'bin',1,13],['pct',[0.43,0.40,0.54,0.53],'grey',1,7],['pct',[0.43,0.40,0.54,0.53],'bin',0.5,7],
+        ['left',[0.70,0.55,0.98,0.82],'grey',1,11],['left',[0.74,0.60,0.92,0.78],'grey',1,7],['left',[0.74,0.60,0.92,0.78],'grey',1,11],['left',[0.70,0.55,0.98,0.82],'grey',2,11],
+        ['power',[0,0.60,0.30,0.85],'grey',1,11],['power',[0,0.60,0.30,0.85],'bin',1,11],['clock',[0.03,0,0.30,0.16],'grey',1,11]];
+      var best=function(o){return Object.keys(o).sort(function(a,b){return o[b]-o[a];})[0];};
+      for(var i=0;i<regions.length;i++){
+        var R=regions[i],k=R[0];
+        if(k==='pct'){var tp=best(votes);if(tp&&votes[tp]>=3)continue;}
+        if(k==='left'){var tl=best(lefts);if(tl&&lefts[tl]>=2)continue;}
+        if(k==='power'&&res.power_kw)continue;if(k==='clock'&&res.at)continue;
+        say();var tx=await ocrText(R[2]==='grey'?greyCrop(wq,R[1],R[3]):cropPad(bin,R[1],R[3]),R[4],NUM,step);
+        if(k==='pct')pctVotes(tx,votes);
+        else if(k==='left'){var lv=parseLeft(tx);if(lv)lefts[lv]=(lefts[lv]||0)+1;}
+        else if(k==='power'){var pm=/(\d{1,2}[.,]\d)/.exec(tx);if(pm)res.power_kw=parseNum(pm[1]);}
+        else{var cm=/([01]?\d|2[0-3])\D?([0-5]\d)/.exec(tx);if(cm)res.at=clockAt(+cm[1],+cm[2]);}
+      }
+      var lb=best(lefts);if(lb)res.minutes_to_full=+lb;
+      if(!res.minutes_to_full){m=RX_LEFT.exec(t);if(m&&+m[1]<=12)res.minutes_to_full=(+m[1])*60+(+m[2]);}
+    }else{
+      /* not the car's screen (charger, app screenshot): whole photo, a few angles */
+      for(var a=0,angs=[0,-8,8];a<angs.length;a++){
+        say();var tt=await ocrText(binarize(rotated(src,angs[a]),20),11,'',step),mm;
+        if((mm=RX_PCT.exec(tt)))pctVotes(mm[1],votes);
+        if(!res.power_kw&&(mm=RX_KW.exec(tt)))res.power_kw=parseNum(mm[1]);
+        if(!res.minutes_to_full&&(mm=RX_LEFT.exec(tt))&&+mm[1]<=12)res.minutes_to_full=(+mm[1])*60+(+mm[2]);
+        if(!res.kwh_delivered&&(mm=/(\d{1,3}[.,]\d{1,3})\s*kWh/i.exec(tt)))res.kwh_delivered=parseNum(mm[1]);
+        if(Object.keys(votes).length&&(res.power_kw||res.minutes_to_full))break;
+      }
+    }
+    var ks=Object.keys(votes).map(Number);
+    if(ks.length){
+      ks.sort(function(a,b){return votes[b]-votes[a];});
+      /* among the best readings, prefer one that agrees with the power and the time left */
+      var pick=ks[0];
+      if(res.power_kw&&res.minutes_to_full){var ok=ks.filter(function(v){if(votes[v]<votes[ks[0]]-1||v>=100)return false;var ef=((100-v)/100*BATT)/(res.minutes_to_full/60)/res.power_kw;return ef>=0.8&&ef<=1;});if(ok.length)pick=ok[0];}
+      res.battery_pct=pick;
+    }
+    return res;
+  }
+  /* A receipt, a pump or a charger screen: litres or kWh, price per unit, total paid, date */
+  async function readReceipt(file,step){
+    var src=await photoCanvas(file,2000),texts=[],n=0;
+    var say=function(){n++;step('Lecture de la photo… ('+n+')');};
+    say();texts.push(await ocrText(binarize(src,12,true),6,'',step));
+    say();texts.push(await ocrText(binarize(src,20,false),11,'',step));
+    var t=texts.join('\n').replace(/[  ]/g,' '),r={},m;
+    var num=function(s){return parseNum(String(s).replace(/\s/g,''));};
+    if(/kwh/i.test(t))r.type='elec';else if(/\b(sp ?9[58]|sans plomb|gazole|diesel|essence|super|litres?|ltr)\b/i.test(t)||/\d[.,]\d+\s*l\b/i.test(t))r.type='fuel';
+    if((m=/(\d{1,3}[.,]\d{1,3})\s*kwh/i.exec(t)))r.quantity=num(m[1]);
+    else if((m=/(\d{1,3}[.,]\d{1,3})\s*(?:l|ltr|litres?)\b/i.exec(t)))r.quantity=num(m[1]);
+    if((m=/(\d{2,3}(?:[.,]\d{1,3})?)\s*(?:xpf|f|cfp)?\s*\/\s*(?:l|kwh|litre)/i.exec(t)))r.unit_price=num(m[1]);
+    else if((m=/(?:prix|p\.?\s?u\.?|tarif)[^\d\n]{0,15}(\d{2,3}[.,]\d{1,3})/i.exec(t)))r.unit_price=num(m[1]);
+    var tot=/(?:total|montant|a payer|à payer|net|ttc)[^\d\n]{0,20}(\d{1,3}(?:[ .]\d{3})+|\d{3,6})(?![.,]?\d)/ig,best=0;
+    while((m=tot.exec(t))){var v=num(m[1].replace(/\./g,''));if(v>best)best=v;}
+    if(!best){var cur=/(\d{1,3}(?:[ .]\d{3})+|\d{3,6})\s*(?:xpf|f\s?cfp|cfp|f)\b/ig;while((m=cur.exec(t))){var v2=num(m[1].replace(/\./g,''));if(v2>best)best=v2;}}
+    if(best>0)r.total=best;
+    if((m=/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/.exec(t))){var y=+m[3];if(y<100)y+=2000;var mo=+m[2],dd=+m[1];if(mo>=1&&mo<=12&&dd>=1&&dd<=31&&y>=2020&&y<=NOW_Y+1)r.date=y+'-'+pad(mo)+'-'+pad(dd);}
+    /* a price per unit that does not fit total / quantity is dropped */
+    if(r.quantity>0&&r.total>0&&r.unit_price>0&&Math.abs(r.quantity*r.unit_price-r.total)>0.05*r.total)delete r.unit_price;
+    return r;
+  }
   function setupPhoto(c){
     c.use('sample').then(function(s){
       if(!s||typeof s.json!=='function')return;
@@ -1914,14 +2101,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     return (q>0)||(u>0)||(t>0);
   }
   async function onPhoto(file){
-    if(!SAMPLE||photoBusy)return;
-    if(isOffline()){$('photoMsg').textContent='Pas de réseau : la lecture de photo a besoin d\u2019internet.';$('photoInput').value='';return;}
+    if((!SAMPLE&&!OCR_ON)||photoBusy)return;
+    if(isOffline()&&(SAMPLE||!window.Tesseract)){$('photoMsg').textContent='Pas de réseau : la lecture de photo a besoin d\u2019internet.';$('photoInput').value='';return;}
     photoBusy=true;
     var btn=$('photoBtn'),msg=$('photoMsg');
     btn.setAttribute('aria-busy','true');$('photoLabel').textContent='Lecture de la photo…';msg.textContent='';
     try{
-      var img=await prepImage(file);
-      var r=await SAMPLE.json(scanPrompt(),{images:[img]});
+      var r=SAMPLE?await SAMPLE.json(scanPrompt(),{images:[await prepImage(file)]}):await readReceipt(file,function(t){$('photoLabel').textContent=t;});
       msg.textContent=applyScan(r)?'Rempli depuis la photo, vérifie les chiffres.':'Aucun montant lisible sur cette photo.';
     }catch(e){
       var c=e&&e.code;
@@ -1953,26 +2139,26 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(pct<100&&mins>0&&pw>0&&pw<40){var ef=((100-pct)/100*BATT)/(mins/60)/pw;if(ef>=0.8&&ef<=1)S.charge.eff=Math.round(ef*1000)/1000;}
     if(!(pw>0)&&pct<100&&mins>0)pw=((100-pct)/100*BATT)/(mins/60)/acEff();
     if(pw>0)pw=Math.min(60,Math.max(0.5,Math.round(pw*10)/10));else pw=NaN;
-    var c=S.charge;
+    var c=S.charge,at=Number(r.at)>0&&Number(r.at)<=Date.now()+6e5&&Number(r.at)>=c.plugAt?Number(r.at):Date.now();
     if(c.active){
-      if(pct>0){c.startPct=pct;c.startAt=Date.now();c.plugPct=Math.min(c.plugPct,pct);}
+      if(pct>0){c.startPct=pct;c.startAt=at;c.plugPct=Math.min(c.plugPct,pct);}
       else if(pw>0){var n=chargeNow();c.startPct=Math.max(FLOOR,n.pct);c.startAt=Date.now();}
       if(kwh>0){c.kwhSeen=Math.round(kwh*10)/10;got.push(nf1.format(c.kwhSeen)+' kWh chargés');}
     }else if(pct>0){$('chPct').value=pct;}
     if(pct>0)got.unshift(pct+' %');
+    if(mins>0)got.push('fin dans '+Math.floor(mins/60)+' h '+pad(Math.round(mins%60)));
     if(pw>0){c.power=pw;got.push(nf1.format(pw)+' kW');}
     if(got.length){saveCharge();setFold(c.active?'foldLive':'foldSetup',true);}
     return got;
   }
   async function onChargePhoto(file){
-    if(!SAMPLE||photoBusy)return;
+    if((!SAMPLE&&!OCR_ON)||photoBusy)return;
     var btns=[$('chPhotoBtn'),$('chPhotoBtn2')],msg=$('chPhotoMsg');
     function clearInputs(){$('chPhotoInput').value='';$('chPhotoInput2').value='';}
-    if(isOffline()){msg.textContent='Pas de réseau : la lecture de photo a besoin d’internet.';clearInputs();return;}
+    if(isOffline()&&(SAMPLE||!window.Tesseract)){msg.textContent='Pas de réseau : la lecture de photo a besoin d’internet.';clearInputs();return;}
     photoBusy=true;btns.forEach(function(b){b.setAttribute('aria-busy','true');});msg.textContent='Lecture de la photo…';
     try{
-      var img=await prepImage(file);
-      var got=applyChargeScan(await SAMPLE.json(chargePrompt(),{images:[img]}));
+      var got=applyChargeScan(SAMPLE?await SAMPLE.json(chargePrompt(),{images:[await prepImage(file)]}):await readChargeScreen(file,function(t){msg.textContent=t;}));
       msg.textContent=got.length?'Lu sur la photo : '+got.join(' · '):'Rien de lisible sur cette photo.';
     }catch(e){
       var code=e&&e.code;
@@ -1985,6 +2171,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       photoBusy=false;btns.forEach(function(b){b.removeAttribute('aria-busy');});clearInputs();
     }
   }
+  if(OCR_ON){$('photoBtn').hidden=false;$('chPhotoBtn').hidden=false;$('chPhotoBtn2').hidden=false;}
   ['chPhotoInput','chPhotoInput2'].forEach(function(id){$(id).addEventListener('change',function(){var f=this.files&&this.files[0];if(f)onChargePhoto(f);});});
 
   function connect(c){
