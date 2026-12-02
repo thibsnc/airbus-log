@@ -66,6 +66,9 @@
   to energie/index.html instead (version shown at the bottom of its Réglages, with "Mettre à jour" when version.json is newer).
   A charge ends by itself at 100 % (or on Terminer): it goes to the charge history and to Dépenses as an electric fill-up
   "Charge maison" with home:true (home price per kWh in Réglages, default 46 XPF); Dépenses splits Maison / Bornes / Essence.
+  Photos: in the installed app they are read on the phone with Tesseract.js (as in ACI LOG): readChargeScreen finds the car
+  screen, straightens it and reads fixed regions of the BYD charge page (% middle, power bottom left, time left right, clock top
+  left; checked on the owner's 2026-12-01 19:55 photo: 84 %, 1.9 kW, 2 h 48); readReceipt for tickets. In the artifact, Claude reads them.
 - Énergie mailbox (Claude → the owner's installed Énergie app, no Netlify): `energie/inbox.json` is published with the site and
   polled by the app (on open, when it comes back to the foreground, every minute). Each message is encrypted for the phone's
   own public key (ECDH P-256 + HKDF + AES-GCM), so the public file reveals nothing; `energie/box-keys.json` holds only public keys.
