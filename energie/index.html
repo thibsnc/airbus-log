@@ -312,6 +312,18 @@ button{font:inherit;color:inherit}
 .imp textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:#0A0F14;border:1px solid var(--line);border-radius:12px;padding:10px;width:100%;resize:vertical}
 .ch-fix label{font-size:13px;color:var(--muted)}
 .ch-fix input[type="range"]{width:100%;accent-color:var(--elec);height:30px}
+.sim{display:grid;gap:6px;margin-top:14px;padding:16px}
+.sim[hidden]{display:none}
+.sim-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.sim-h b{font-family:var(--display);font-size:17px;font-weight:600}
+.sim-h span{font-size:12px;color:var(--muted);white-space:nowrap}
+.sim-row{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px}
+.sim-row span{font-size:13px;color:var(--muted)}
+.sim-row b{font-family:var(--display);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.sim input[type="range"]{width:100%;height:30px;margin:0;accent-color:var(--home)}
+.sim-link{text-align:center;color:var(--elec);font-size:18px;line-height:1;margin:-2px 0 -6px}
+.sim-note{text-align:center;font-size:13px;color:var(--muted);margin:4px 0 0}
+.sim-note b{color:var(--ink)}
 .ytot-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .ytot-amt{font-family:var(--display);font-weight:600;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ytot-split{display:grid;gap:8px}
@@ -653,6 +665,15 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         </div>
       </div>
       <p class="photo-msg" id="chPhotoMsg" role="status"></p>
+      <div class="card sim" id="simCard">
+        <div class="sim-h"><b>Et si…</b><span id="simFrom"></span></div>
+        <label class="sim-row" for="simT"><span>Je charge pendant</span><b id="simTV"></b></label>
+        <input type="range" id="simT" min="0" max="600" step="5" value="120">
+        <div class="sim-link" aria-hidden="true">⇅</div>
+        <label class="sim-row" for="simP"><span>J’aurai</span><b id="simPV"></b></label>
+        <input type="range" id="simP" min="25" max="100" step="1" value="80">
+        <p class="sim-note" id="simNote"></p>
+      </div>
   </section>
 </main>
 
@@ -1027,6 +1048,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     return out+'</svg>';
   }
   function renderCharge(){
+    setTimeout(renderSim,0);
     var c=S.charge;if(!c)return;
     $('chSetup').hidden=c.active;$('chLive').hidden=!c.active;
     var slot=slotOf(c.power);
@@ -1113,6 +1135,26 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.charge.power=p;saveCharge();
   });
   $('chPct').addEventListener('input',renderCharge);
+  /* "Et si…": charge for a time -> %, or want a % -> time. Moving one slider sets the other.
+     From the % shown (before starting) or the live %, at the chosen power; kWh and price as for a real charge. */
+  var SIM={last:'p',t:2,p:0};
+  function simBase(){var c=S.charge,live=!!(c&&c.active);return {live:live,start:live?chargeNow().pct:Math.max(FLOOR,Number($('chPct').value)||FLOOR),p:c?c.power:1.8,t0:live?Date.now():startFromInput()};}
+  function renderSim(){
+    if(!S.charge)return;
+    var card=$('simCard'),b=simBase();card.hidden=b.start>=99.5;if(card.hidden)return;
+    var full=hoursToFull(b.start,b.p),ts=$('simT'),ps=$('simP'),h,pct;
+    ts.max=String(Math.max(15,Math.ceil(full*60/5)*5));ps.min=String(Math.ceil(b.start));
+    if(SIM.last==='t'){h=Math.min(SIM.t,full);pct=pctAfter(b.start,b.p,h);}
+    else{pct=Math.max(b.start,Math.min(100,SIM.p||(b.start<80?80:100)));h=full-hoursToFull(pct,b.p);}
+    ts.value=String(Math.round(h*60));ps.value=String(Math.floor(pct));
+    var r=chargeRate(b.p),kwh=r.dc?(pct-b.start)/100*BATT/r.eff:r.pin*h;
+    $('simFrom').textContent='depuis '+Math.floor(b.start)+'\u00a0% · '+nf1.format(b.p)+'\u00a0kW';
+    $('simTV').textContent=fmtDur(h);
+    $('simPV').textContent=Math.floor(pct)+'\u00a0%';
+    $('simNote').innerHTML='Fin à <b>'+esc(fmtClock(b.t0+h*36e5))+'</b> · ≈ '+esc(nf1.format(kwh))+'\u00a0kWh · <b>≈ '+esc(xpf(kwh*homePrice()))+'</b>';
+  }
+  $('simT').addEventListener('input',function(){SIM.last='t';SIM.t=Number(this.value)/60;renderSim();});
+  $('simP').addEventListener('input',function(){SIM.last='p';SIM.p=Number(this.value);renderSim();});
   $('chStart').addEventListener('input',function(){chStartTouched=true;renderCharge();});
   var PRESETS=[1.8,3.6,7,11,22,40];
   function slotOf(p){var best=0;PRESETS.forEach(function(v,k){if(Math.abs(v-p)<Math.abs(PRESETS[best]-p))best=k;});return best;}
@@ -1402,7 +1444,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=13,APP_D='2026-12-03T07:26';
+  var APP_V=14,APP_D='2026-12-05T22:44';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
