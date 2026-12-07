@@ -70,6 +70,13 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 body.lock{overflow:hidden}
+/* pull down to refresh (installed app) */
+.ptr-on,.ptr-on body{overscroll-behavior-y:none}
+.ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);width:40px;height:40px;margin-left:-20px;border-radius:50%;background:#0B1016;border:1px solid rgba(34,211,238,.4);box-shadow:0 6px 20px rgba(0,0,0,.55);display:grid;place-items:center;color:var(--elec);z-index:70;transform:translateY(-80px);opacity:0;transition:transform .25s ease,opacity .25s ease;pointer-events:none}
+.ptr svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ptr.drag{transition:none}
+.ptr.spin svg{animation:ptrspin .7s linear infinite}
+@keyframes ptrspin{to{transform:rotate(360deg)}}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
 
@@ -486,6 +493,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
 </style>
 </head>
 <body>
+<div class="ptr" id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></div>
 <main class="app">
   <header class="top">
     <div>
@@ -1444,7 +1452,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=15,APP_D='2026-12-08T07:39';
+  var APP_V=16,APP_D='2026-12-08T07:42';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1457,6 +1465,31 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }).catch(function(){});
   }
   $('verUpd').addEventListener('click',function(){this.textContent='Mise à jour…';location.reload();});
+
+  /* ---------- Pull down at the top of the page to reload: newest version of the app, Claude's updates, fresh data ---------- */
+  if(window.STANDALONE&&'ontouchstart' in window){
+    document.documentElement.classList.add('ptr-on');
+    var ptr=$('ptr'),ptrIc=ptr.firstElementChild,pY=null,pull=0,pBusy=false;
+    var ptrSet=function(d){ptr.style.transform='translateY('+(d-80)+'px)';ptr.style.opacity=String(Math.min(1,d/45));ptrIc.style.transform='rotate('+Math.round(d*4)+'deg)';};
+    document.addEventListener('touchstart',function(e){
+      if(pBusy||e.touches.length!==1||window.scrollY>0||document.body.classList.contains('lock'))return;
+      if(e.target.closest&&e.target.closest('input,textarea,select,label,[role="listbox"]'))return;
+      pY=e.touches[0].clientY;pull=0;ptr.classList.add('drag');
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){
+      if(pY===null)return;var dy=e.touches[0].clientY-pY;
+      if(dy<=0||window.scrollY>0){pull=0;ptrSet(0);return;}
+      pull=Math.min(130,dy*0.55);ptrSet(pull);
+    },{passive:true});
+    var ptrEnd=function(){
+      if(pY===null)return;pY=null;ptr.classList.remove('drag');
+      if(pull>=70){pBusy=true;ptrSet(80);ptrIc.style.transform='';ptr.classList.add('spin');setTimeout(function(){location.reload();},400);}
+      else{ptr.style.transform='';ptr.style.opacity='';ptrIc.style.transform='';}
+      pull=0;
+    };
+    document.addEventListener('touchend',ptrEnd,{passive:true});
+    document.addEventListener('touchcancel',ptrEnd,{passive:true});
+  }
 
   /* ---------- Backup: export everything as text, import it on another device or in the installed app ---------- */
   function exportData(){
