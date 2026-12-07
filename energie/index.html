@@ -228,6 +228,17 @@ button{font:inherit;color:inherit}
 .hbtns{display:flex;gap:8px}
 .hist{max-height:88%}
 .hist-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tile.sm[data-est]{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s ease}
+.tile.sm[data-est]:active{transform:scale(.97)}
+.tile.sm[data-est]:focus-visible{outline:2px solid #7CC8F2;outline-offset:2px}
+.est-big{display:grid;justify-items:center;gap:2px;margin:10px 0 16px;text-align:center}
+.est-big b{font-family:var(--display);font-size:44px;font-weight:600;line-height:1.05;color:var(--c,var(--ink));font-variant-numeric:tabular-nums}
+.est-big span{font-size:13px;color:var(--muted)}
+.est-rows{display:grid;border-top:1px solid var(--line);margin-bottom:14px}
+.est-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.est-row span{color:var(--muted)}
+.est-row b{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
+.est-row.all b{color:var(--ink)}
 .linkbtn{border:0;background:transparent;color:#7CC8F2;font-weight:600;font-size:15px;padding:6px 2px;cursor:pointer}
 .hist-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .hist-sum div{border:1px solid var(--line);border-radius:12px;padding:9px 10px;background:#0F151C;display:grid;gap:1px;min-width:0}
@@ -537,19 +548,19 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     <div class="leg" id="ringLeg"></div>
     <div class="split">
       <div class="trio">
-        <div class="tile sm" style="--c:var(--home)">
+        <div class="tile sm" style="--c:var(--home)" role="button" tabindex="0" data-est="home" aria-label="Estimation de fin de mois">
           <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Maison</span></div>
           <div class="amt" id="homeAmt">0</div>
           <div class="det"><b id="homeQty">0</b></div>
           <div class="det" id="homeN"></div>
         </div>
-        <div class="tile sm" style="--c:var(--elec)">
+        <div class="tile sm" style="--c:var(--elec)" role="button" tabindex="0" data-est="pub" aria-label="Estimation de fin de mois">
           <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>Bornes</span></div>
           <div class="amt" id="pubAmt">0</div>
           <div class="det"><b id="pubQty">0</b></div>
           <div class="det" id="pubN"></div>
         </div>
-        <div class="tile sm" style="--c:var(--fuel)">
+        <div class="tile sm" style="--c:var(--fuel)" role="button" tabindex="0" data-est="fuel" aria-label="Estimation de fin de mois">
           <div class="tile-head"><span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>Essence</span></div>
           <div class="amt" id="fuelAmt">0</div>
           <div class="det"><b id="fuelQty">0</b></div>
@@ -750,6 +761,15 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   </form>
 </div>
 
+<div class="backdrop" id="estWrap" hidden>
+  <div class="sheet est" id="estSheet" role="dialog" aria-modal="true" aria-labelledby="estTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <h3 id="estTitle"></h3>
+    <div class="est-big"><span class="eyebrow" id="estCap"></span><b id="estVal"></b><span id="estSub"></span></div>
+    <div class="est-rows" id="estRows"></div>
+    <button type="button" class="btn" id="estClose">Fermer</button>
+  </div>
+</div>
 <div class="backdrop" id="histWrap" hidden>
   <div class="sheet hist" role="dialog" aria-modal="true" aria-labelledby="histTitle">
     <div class="grab" aria-hidden="true"></div>
@@ -1349,6 +1369,43 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     });
     $('histList').innerHTML=out;
   }
+  /* ---------- End-of-month estimate for one tile: this month so far + the pace of the last 14 days for the days left ---------- */
+  /* home charges come every day or two: 14 days is enough; fill-ups at the pump or a charger are rarer: 30 days */
+  var EST={home:{l:'Maison',c:'var(--home)',u:'kWh',w:14,m:function(e){return e.home;}},pub:{l:'Bornes',c:'var(--elec)',u:'kWh',w:30,m:function(e){return e.type==='elec'&&!e.home;}},fuel:{l:'Essence',c:'var(--fuel)',u:'L',w:30,m:function(e){return e.type==='fuel';}}};
+  function dayKey(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+  function estimate(match,maxSpan){
+    var now=new Date(),y=now.getFullYear(),mo=now.getMonth(),dim=new Date(y,mo+1,0).getDate(),left=dim-now.getDate();
+    var mk=y+'-'+pad(mo+1),today=dayKey(now),first=null;
+    S.entries.forEach(function(e){if(!first||e.date<first)first=e.date;});
+    var span=maxSpan;if(first){var d0=new Date(first+'T12:00:00'),days=Math.floor((new Date(today+'T12:00:00')-d0)/864e5)+1;span=Math.max(3,Math.min(maxSpan,days));}
+    var from=dayKey(new Date(y,mo,now.getDate()-span+1)),mt=0,mq=0,mn=0,wt=0,wq=0;
+    S.entries.forEach(function(e){if(!match(e))return;
+      if(e.date.slice(0,7)===mk){mt+=e.total;mq+=e.qty;mn++;}
+      if(e.date>=from&&e.date<=today){wt+=e.total;wq+=e.qty;}});
+    var rt=wt/span,rq=wq/span;
+    return {mt:mt,mq:mq,mn:mn,rt:rt,rq:rq,span:span,left:left,dim:dim,est:mt+rt*left,estQ:mq+rq*left,monthName:new Date(y,mo,1).toLocaleDateString('fr-FR',{month:'long'})};
+  }
+  function openEst(k){
+    var o=EST[k],r=estimate(o.m,o.w),allEst=0;
+    Object.keys(EST).forEach(function(x){allEst+=estimate(EST[x].m,EST[x].w).est;});
+    $('estSheet').style.setProperty('--c',o.c);
+    $('estTitle').textContent=o.l+' · '+r.monthName.charAt(0).toUpperCase()+r.monthName.slice(1);
+    $('estCap').textContent='Estimation au '+r.dim+' '+r.monthName;
+    $('estVal').textContent='≈ '+xpf(r.est);
+    $('estSub').textContent='≈ '+nf1.format(r.estQ)+'\u00a0'+o.u;
+    var row=function(a,b,cls){return '<div class="est-row'+(cls?' '+cls:'')+'"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';};
+    $('estRows').innerHTML=row('Déjà ce mois',xpf(r.mt)+' · '+nf1.format(r.mq)+'\u00a0'+o.u)
+      +row('Rythme des '+r.span+' derniers jours','≈ '+xpf(r.rt)+' / jour')
+      +row('Encore '+r.left+' jour'+(r.left>1?'s':''),'≈ + '+xpf(r.rt*r.left))
+      +row('Toute la voiture au '+r.dim,'≈ '+xpf(allEst),'all');
+    $('estWrap').hidden=false;document.body.classList.add('lock');
+  }
+  function closeEst(){$('estWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden&&$('vizWrap').hidden&&$('histWrap').hidden)document.body.classList.remove('lock');}
+  document.querySelector('#viewDep .trio').addEventListener('click',function(e){var t=e.target.closest('[data-est]');if(t)openEst(t.getAttribute('data-est'));});
+  document.querySelector('#viewDep .trio').addEventListener('keydown',function(e){if(e.key!=='Enter'&&e.key!==' ')return;var t=e.target.closest('[data-est]');if(t){e.preventDefault();openEst(t.getAttribute('data-est'));}});
+  $('estClose').addEventListener('click',closeEst);
+  $('estWrap').addEventListener('click',function(e){if(e.target===this)closeEst();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('estWrap').hidden)closeEst();});
   function closeHist(){$('histWrap').hidden=true;histOpen=null;if($('sheetWrap').hidden&&$('pickWrap').hidden&&$('vizWrap').hidden)document.body.classList.remove('lock');}
   $('histBtn').addEventListener('click',function(){histOpen=null;renderHist();$('histWrap').hidden=false;document.body.classList.add('lock');});
   $('histClose').addEventListener('click',closeHist);
@@ -1452,7 +1509,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=16,APP_D='2026-12-08T07:42';
+  var APP_V=17,APP_D='2026-12-08T07:49';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
