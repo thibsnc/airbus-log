@@ -1444,7 +1444,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=14,APP_D='2026-12-05T22:44';
+  var APP_V=15,APP_D='2026-12-08T07:39';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1829,9 +1829,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('fUnit').value=entry?fmtIn(entry.unit):'';
     $('fTotal').value=entry?String(Math.round(entry.total)):'';
     $('fNote').value=entry?entry.note:'';
-    $('fKm').value=entry&&entry.km?String(entry.km):'';
-    $('fFull').checked=!!(entry&&entry.full);
-    $('kmField').hidden=!$('fFull').checked;
+    var home=!!(entry&&entry.home),hh=home?histOf(entry.id):null;
+    $('fKm').value=entry&&entry.km?String(entry.km):(hh&&hh.odo?String(hh.odo):'');
+    $('fKm').placeholder=home&&lastOdo()?'dernier : '+nf0.format(lastOdo())+' km':'ex. 48 230';
+    $('fFull').checked=!!(entry&&entry.full)||!!(hh&&hh.endPct>=100);
+    $('kmField').hidden=!$('fFull').checked&&!home;
     S.unitTouched=!!entry;S.lastEdited='unit';
     setType(entry?entry.type:S.type,!entry);
     $('delBtn').hidden=!entry;disarmDel();
@@ -1857,16 +1859,23 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var km=NaN,full=false;
     {
       full=$('fFull').checked;
-      if(full){km=parseNum($('fKm').value);if(!(km>0)){err.textContent='Indique le kilométrage du compteur.';$('fKm').focus();return;}}
+      var homeEd=!!(S.editing&&S.editing.home&&type==='elec');
+      if(full||homeEd){km=parseNum($('fKm').value);
+        if(String($('fKm').value).trim()&&!(km>0&&km<2e6)){err.textContent='Kilométrage invalide.';$('fKm').focus();return;}
+        if(full&&!homeEd&&!(km>0)){err.textContent='Indique le kilométrage du compteur.';$('fKm').focus();return;}}
     }
     var nowIso=new Date().toISOString();
     var data={date:date,type:type,qty:Math.round(q*1000)/1000,unit:unit,total:Math.round(t),note:$('fNote').value.trim().slice(0,80),createdAt:(S.editing&&S.editing.createdAt)||nowIso,updatedAt:nowIso,km:km>0?Math.round(km):null,full:full};
     if(S.editing&&S.editing.home&&type==='elec')data.home=true;
     var id=S.editing?S.editing.id:newId();
     S.year=Number(date.slice(0,4));S.open.add(Number(date.slice(5,7))-1);
+    /* a home charge: the same km goes to its line in the charge history (km and km/kWh between charges) */
+    var hk=data.home?histOf(id):null;
+    if(hk&&(km>0?Math.round(km):0)!==hk.odo)queue({op:'set',col:'charges',id:id,data:{plugAt:hk.plugAt,endAt:hk.endAt,plugPct:hk.plugPct,endPct:hk.endPct,kwhBatt:hk.kwhBatt,kwhGrid:hk.kwhGrid,fromCharger:hk.fromCharger,power:hk.power,price:hk.price||homePrice(),cost:hk.cost,odo:km>0?Math.round(km):0}});
     closeSheet();
     queue({op:'set',id:id,data:data});
   }
+  function histOf(id){for(var i=0;i<S.hist.length;i++)if(S.hist[i].id===id)return S.hist[i];return null;}
 
   async function onDelete(){
     if(!S.editing)return;
@@ -1894,7 +1903,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   $('fUnit').addEventListener('input',function(){S.unitTouched=true;recalc('unit');});
   $('fTotal').addEventListener('input',function(){recalc('total');});
   $('photoInput').addEventListener('change',function(){var f=this.files&&this.files[0];if(f)onPhoto(f);});
-  $('fFull').addEventListener('change',function(){var on=this.checked;$('kmField').hidden=!on;if(on)$('fKm').focus();});
+  $('fFull').addEventListener('change',function(){var on=this.checked;$('kmField').hidden=!on&&!(S.editing&&S.editing.home);if(on)$('fKm').focus();});
   document.querySelectorAll('.acc-head').forEach(function(h){
     h.addEventListener('click',function(){
       var open=h.getAttribute('aria-expanded')!=='true';
