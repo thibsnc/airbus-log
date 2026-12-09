@@ -1371,9 +1371,10 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
   /* ---------- End-of-month estimate for one tile: this month so far + the pace of the last 14 days for the days left ---------- */
   /* home charges come every day or two: 14 days is enough; fill-ups at the pump or a charger are rarer: 30 days */
-  var EST={home:{l:'Maison',c:'var(--home)',u:'kWh',w:14,m:function(e){return e.home;}},pub:{l:'Bornes',c:'var(--elec)',u:'kWh',w:30,m:function(e){return e.type==='elec'&&!e.home;}},fuel:{l:'Essence',c:'var(--fuel)',u:'L',w:30,m:function(e){return e.type==='fuel';}}};
+  var EST={home:{l:'Maison',c:'var(--home)',u:'kWh',w:14,m:function(e){return e.home;}},pub:{l:'Bornes',c:'var(--elec)',u:'kWh',w:30,m:function(e){return e.type==='elec'&&!e.home;}},fuel:{l:'Essence',c:'var(--fuel)',u:'L',w:30,prev:true,m:function(e){return e.type==='fuel';}}};
   function dayKey(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
-  function estimate(match,maxSpan){
+  /* prev: the pace is last month's daily average (fill-ups at the pump are too far apart for a recent pace) */
+  function estimate(match,maxSpan,prev){
     var now=new Date(),y=now.getFullYear(),mo=now.getMonth(),dim=new Date(y,mo+1,0).getDate(),left=dim-now.getDate();
     var mk=y+'-'+pad(mo+1),today=dayKey(now),first=null;
     S.entries.forEach(function(e){if(!first||e.date<first)first=e.date;});
@@ -1382,12 +1383,15 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.entries.forEach(function(e){if(!match(e))return;
       if(e.date.slice(0,7)===mk){mt+=e.total;mq+=e.qty;mn++;}
       if(e.date>=from&&e.date<=today){wt+=e.total;wq+=e.qty;}});
-    var rt=wt/span,rq=wq/span;
-    return {mt:mt,mq:mq,mn:mn,rt:rt,rq:rq,span:span,left:left,dim:dim,est:mt+rt*left,estQ:mq+rq*left,monthName:new Date(y,mo,1).toLocaleDateString('fr-FR',{month:'long'})};
+    var rt=wt/span,rq=wq/span,pk=dayKey(new Date(y,mo-1,1)).slice(0,7),pdim=new Date(y,mo,0).getDate(),pt=0,pq=0,usedPrev=false;
+    if(prev){S.entries.forEach(function(e){if(match(e)&&e.date.slice(0,7)===pk){pt+=e.total;pq+=e.qty;}});
+      if(pt>0){rt=pt/pdim;rq=pq/pdim;usedPrev=true;}}
+    return {mt:mt,mq:mq,mn:mn,rt:rt,rq:rq,span:span,left:left,dim:dim,est:mt+rt*left,estQ:mq+rq*left,usedPrev:usedPrev,pt:pt,pq:pq,
+      prevName:new Date(y,mo-1,1).toLocaleDateString('fr-FR',{month:'long'}),monthName:new Date(y,mo,1).toLocaleDateString('fr-FR',{month:'long'})};
   }
   function openEst(k){
-    var o=EST[k],r=estimate(o.m,o.w),allEst=0;
-    Object.keys(EST).forEach(function(x){allEst+=estimate(EST[x].m,EST[x].w).est;});
+    var o=EST[k],r=estimate(o.m,o.w,o.prev),allEst=0;
+    Object.keys(EST).forEach(function(x){allEst+=estimate(EST[x].m,EST[x].w,EST[x].prev).est;});
     $('estSheet').style.setProperty('--c',o.c);
     $('estTitle').textContent=o.l+' · '+r.monthName.charAt(0).toUpperCase()+r.monthName.slice(1);
     $('estCap').textContent='Estimation au '+r.dim+' '+r.monthName;
@@ -1395,7 +1399,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('estSub').textContent='≈ '+nf1.format(r.estQ)+'\u00a0'+o.u;
     var row=function(a,b,cls){return '<div class="est-row'+(cls?' '+cls:'')+'"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';};
     $('estRows').innerHTML=row('Déjà ce mois',xpf(r.mt)+' · '+nf1.format(r.mq)+'\u00a0'+o.u)
-      +row('Rythme des '+r.span+' derniers jours','≈ '+xpf(r.rt)+' / jour')
+      +(r.usedPrev?row('En '+r.prevName,xpf(r.pt)+' · '+nf1.format(r.pq)+'\u00a0'+o.u)+row('Rythme de '+r.prevName,'≈ '+xpf(r.rt)+' / jour')
+        :row('Rythme des '+r.span+' derniers jours','≈ '+xpf(r.rt)+' / jour'))
       +row('Encore '+r.left+' jour'+(r.left>1?'s':''),'≈ + '+xpf(r.rt*r.left))
       +row('Toute la voiture au '+r.dim,'≈ '+xpf(allEst),'all');
     $('estWrap').hidden=false;document.body.classList.add('lock');
@@ -1509,7 +1514,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=17,APP_D='2026-12-08T07:49';
+  var APP_V=18,APP_D='2026-12-10T09:32';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
