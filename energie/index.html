@@ -239,6 +239,9 @@ button{font:inherit;color:inherit}
 .est-row span{color:var(--muted)}
 .est-row b{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
 .est-row.all b{color:var(--ink)}
+.est-sub{font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:.04em;margin:2px 2px 6px;color:var(--muted)}
+.est-sub[hidden],.est-rows[hidden]{display:none}
+.est-row.key b{font-size:18px;color:var(--c,var(--ink))}
 .linkbtn{border:0;background:transparent;color:#7CC8F2;font-weight:600;font-size:15px;padding:6px 2px;cursor:pointer}
 .hist-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .hist-sum div{border:1px solid var(--line);border-radius:12px;padding:9px 10px;background:#0F151C;display:grid;gap:1px;min-width:0}
@@ -767,6 +770,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     <h3 id="estTitle"></h3>
     <div class="est-big"><span class="eyebrow" id="estCap"></span><b id="estVal"></b><span id="estSub"></span></div>
     <div class="est-rows" id="estRows"></div>
+    <h4 class="est-sub" id="estConsH" hidden>Consommation</h4>
+    <div class="est-rows" id="estCons" hidden></div>
     <button type="button" class="btn" id="estClose">Fermer</button>
   </div>
 </div>
@@ -1004,18 +1009,54 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   var BATT=29.58,AC_MAX=7,KWH_KM=0.24,FLOOR=25,LS_CHARGE='suivi-charge-v1',POWERS=[1.8,3.6,7,11,22,40];
   var chargeDirty=false,chStartTouched=false;
   /* AC efficiency calibrated on the car's own estimate (1.9 kW, 66 % -> 5 h 30 gives ~0.96); a photo showing the time left recalibrates it */
-  function acEff(){var e=S.charge?Number(S.charge.eff):0;return e>=0.8&&e<=1?e:0.96;}
-  function chargeRate(p){var dc=p>=40,eff=dc?0.93:acEff(),pin=dc?p:Math.min(p,AC_MAX);return {dc:dc,eff:eff,pin:pin,pctH:pin*eff/BATT*100};}
+  /* Learned charging speed, kept from one charge to the next (localStorage "energie-learn"): for each power, an efficiency
+     below 80 % ("lo") and from 80 to 100 % ("hi", the car slows near full). Every correction (Corriger %, a photo) adds a
+     sample: what the battery really gained in the time (weight = hours) or the time left shown by the car (weight 1).
+     Starting values from the owner's own readings on 2026-12-01 at 1.9 kW: 66 -> 84 % in 2 h 57 (0.95), 84 % with 2 h 48 left (0.89). */
+  var LS_LEARN='energie-learn',LEARN_DEF={lo:0.95,hi:0.9};
+  function learnGet(){var o=lsGet(LS_LEARN);return o&&typeof o==='object'&&o.eff&&typeof o.eff==='object'?o:{v:1,eff:{},n:0};}
+  function pkey(p){return String(Math.round(Number(p)*10)/10);}
+  function learned(p,seg){var b=learnGet().eff[pkey(p)],x=b&&b[seg];return x&&x.e>=0.75&&x.e<=1?x.e:LEARN_DEF[seg];}
+  function learnAdd(p,seg,e,w){
+    if(!(e>=0.75&&e<=1)||!(w>0)||Number(p)>=40)return false;
+    var L=learnGet(),k=pkey(p),b=L.eff[k]||(L.eff[k]={}),x=b[seg]||{e:LEARN_DEF[seg],w:0.5};
+    x.e=Math.round((x.e*x.w+e*w)/(x.w+w)*1000)/1000;x.w=Math.min(12,Math.round((x.w+w)*100)/100);b[seg]=x;L.n=(L.n||0)+1;lsSet(LS_LEARN,L);return true;
+  }
+  /* the charge in progress uses its own latest correction first, else what was learned */
+  function effFor(p,seg){var c=S.charge;if(c&&c.active&&Math.abs(c.power-p)<0.05){var v=seg==='hi'?c.effHi:c.eff;if(v>=0.75&&v<=1)return v;}return learned(p,seg);}
+  function acEff(){return effFor(S.charge?S.charge.power:1.8,'lo');}
+  function chargeRate(p){
+    var dc=p>=40,pin=dc?p:Math.min(p,AC_MAX),eff=dc?0.93:effFor(p,'lo'),eh=dc?0.93:effFor(p,'hi');
+    return {dc:dc,eff:eff,effHi:eh,pin:pin,pctH:pin*eff/BATT*100,pctHi:dc?pin*eff/BATT*50:pin*eh/BATT*100};
+  }
   function pctAfter(start,p,h){
     var r=chargeRate(p),pct=start;if(!(h>0))return pct;
-    if(r.dc&&pct<80){var t1=(80-pct)/r.pctH;if(h<=t1)return pct+h*r.pctH;pct=80;h-=t1;}
-    return Math.min(100,pct+h*(r.dc?r.pctH/2:r.pctH));
+    if(pct<80){var t1=(80-pct)/r.pctH;if(h<=t1)return pct+h*r.pctH;pct=80;h-=t1;}
+    return Math.min(100,pct+h*r.pctHi);
   }
   function hoursToFull(start,p){
     var r=chargeRate(p),pct=start,h=0;if(pct>=100)return 0;
-    if(r.dc&&pct<80){h+=(80-pct)/r.pctH;pct=80;}
-    return h+(100-pct)/(r.dc?r.pctH/2:r.pctH);
+    if(pct<80){h+=(80-pct)/r.pctH;pct=80;}
+    return h+(100-pct)/r.pctHi;
   }
+  /* what the battery really gained between two readings */
+  function learnProgress(c,p0,p1,hrs){
+    var r=chargeRate(c.power);if(r.dc||!(hrs>=0.5)||!(p1>p0)||p0>=100)return false;
+    var e=((p1-p0)/100*BATT)/hrs/r.pin,seg=(p0+p1)/2<80?'lo':'hi';
+    if(!learnAdd(c.power,seg,e,Math.min(hrs,4)))return false;
+    if(seg==='lo')c.eff=Math.round(e*1000)/1000;else c.effHi=Math.round(e*1000)/1000;return true;
+  }
+  /* the time left the car shows at a given % */
+  function learnLeft(c,pct,mins){
+    var r=chargeRate(c.power);if(r.dc||!(mins>0)||!(pct<100))return false;
+    var H=mins/60,e;
+    if(pct>=80){e=((100-pct)/100*BATT)/H/r.pin;if(!learnAdd(c.power,'hi',e,1))return false;c.effHi=Math.round(e*1000)/1000;return true;}
+    var tHi=(20/100*BATT)/(r.pin*r.effHi),tLo=H-tHi;
+    if(tLo>0.1){e=((80-pct)/100*BATT)/tLo/r.pin;if(learnAdd(c.power,'lo',e,1)){c.eff=Math.round(e*1000)/1000;return true;}}
+    e=((100-pct)/100*BATT)/H/r.pin;if(!(e>=0.75&&e<=1))return false;
+    learnAdd(c.power,'lo',e,0.5);learnAdd(c.power,'hi',e,0.5);c.eff=c.effHi=Math.round(e*1000)/1000;return true;
+  }
+  function learnCount(){return learnGet().n||0;}
   function fmtDur(h){var m=Math.max(0,Math.round(h*60)),hh=Math.floor(m/60),mm=m%60;return hh?hh+' h '+pad(mm):mm+' min';}
   function fmtClock(ms){
     var d=new Date(ms),n=new Date(),t=pad(d.getHours())+':'+pad(d.getMinutes());
@@ -1030,7 +1071,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     c=c&&typeof c==='object'?c:{};var p=Number(c.power);
     var sp=Math.min(100,Math.max(FLOOR,isFinite(Number(c.startPct))?Number(c.startPct):FLOOR)),sa=Number(c.startAt)||0;
     var pp=Number(c.plugPct),pa=Number(c.plugAt);
-    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.8&&Number(c.eff)<=1)?Number(c.eff):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,odo:Number(c.odo)>0&&Number(c.odo)<2e6?Math.round(Number(c.odo)):0,updatedAt:Number(c.updatedAt)||0};
+    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.75&&Number(c.eff)<=1)?Number(c.eff):0,effHi:(Number(c.effHi)>=0.75&&Number(c.effHi)<=1)?Number(c.effHi):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,odo:Number(c.odo)>0&&Number(c.odo)<2e6?Math.round(Number(c.odo)):0,updatedAt:Number(c.updatedAt)||0};
   }
   function pushCharge(){
     if(!S.db){chargeDirty=true;return;}
@@ -1201,7 +1242,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   $('chGo').addEventListener('click',function(){
     var sp=Number($('chPct').value);
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=startFromInput();
-    S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;
+    S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;S.charge.eff=0;S.charge.effHi=0;
     var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
     chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
   });
@@ -1213,15 +1254,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   $('chFixOk').addEventListener('click',function(){
     var v=Math.max(FLOOR,Number($('chFixPct').value));if(!isFinite(v))return;
     var c=S.charge,now=Date.now(),r=chargeRate(c.power),h=parseNum($('chFixH').value),m=parseNum($('chFixM').value);
-    var mins=(h>0?h*60:0)+(m>0?m:0),ef=NaN;
-    /* Learn the real charging speed: from the time left shown by the car, or else from how far it really went since the last reading */
-    if(!r.dc&&v<100){
-      if(mins>0)ef=((100-v)/100*BATT)/(mins/60)/r.pin;
-      else{var hrs=(now-c.startAt)/36e5;if(hrs>=0.5&&v>c.startPct&&c.startPct<100)ef=((v-c.startPct)/100*BATT)/hrs/r.pin;}
-      if(ef>=0.8&&ef<=1)c.eff=Math.round(ef*1000)/1000;
-    }
+    var mins=(h>0?h*60:0)+(m>0?m:0),learnt=false;
+    /* Learn the real charging speed: how far it really went since the last reading, and the time left shown by the car */
+    if(!r.dc){learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;if(v<100)learnt=learnLeft(c,v,mins)||learnt;}
     c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
+    if(learnt)flashLearn();
   });
+  function flashLearn(){var n=learnCount(),msg='Vitesse de charge affinée ('+n+' relevé'+(n>1?'s':'')+')';$('chPhotoMsg').textContent=msg;setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},6000);}
   var ending=false;
   function endCharge(auto){
     if(ending||!S.charge.active)return;ending=true;
@@ -1332,12 +1371,16 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
      More than 12 km/kWh means the engine ran too (hybrid): the distance is shown, the consumption is left out. */
   var drvCache=null,drvKey='';
   function drives(){
-    var key=S.hist.map(function(h){return h.id+':'+h.odo;}).join(',');if(drvCache&&key===drvKey)return drvCache;
-    var h=S.hist.slice().sort(function(a,b){return a.endAt-b.endAt;}),out={},km=0,kwh=0,i;
+    var key=S.hist.map(function(h){return h.id+':'+h.odo+':'+h.plugPct+':'+h.endPct;}).join(',')+'|'+S.entries.length;if(drvCache&&key===drvKey)return drvCache;
+    var h=S.hist.slice().sort(function(a,b){return a.endAt-b.endAt;}),out={},km=0,kwh=0,n=0,last=null,i;
+    var day=function(t){var d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
     for(i=1;i<h.length;i++){var a=h[i-1],b=h[i];if(!(a.odo>0&&b.odo>a.odo))continue;
-      var d=b.odo-a.odo,used=(a.endPct-b.plugPct)/100*BATT,kk=used>=0.5?d/used:0;
-      out[b.id]={km:d,kmkwh:kk>=2&&kk<=12?kk:0};if(kk>=2&&kk<=12){km+=d;kwh+=used;}}
-    drvCache={by:out,kmkwh:kwh>0?km/kwh:0,km:km};drvKey=key;return drvCache;
+      var d=b.odo-a.odo,used=(a.endPct-b.plugPct)/100*BATT;
+      /* a charge at a public charger in between put energy back in the battery: count it as used too */
+      var d1=day(a.endAt),d2=day(b.plugAt);S.entries.forEach(function(e){if(e.type==='elec'&&!e.home&&e.date>=d1&&e.date<=d2)used+=e.qty*0.93;});
+      var kk=used>=0.5?d/used:0,ok=kk>=2&&kk<=12;
+      out[b.id]={km:d,kmkwh:ok?kk:0};if(ok){km+=d;kwh+=used;n++;last={km:d,kwh:used,at:b.endAt};}}
+    drvCache={by:out,kmkwh:kwh>0?km/kwh:0,km:km,kwh:kwh,n:n,last:last};drvKey=key;return drvCache;
   }
   function kwhPerKm(){var m=drives().kmkwh;return m>0?1/m:KWH_KM;}
   function renderHist(){
@@ -1403,6 +1446,17 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         :row('Rythme des '+r.span+' derniers jours','≈ '+xpf(r.rt)+' / jour'))
       +row('Encore '+r.left+' jour'+(r.left>1?'s':''),'≈ + '+xpf(r.rt*r.left))
       +row('Toute la voiture au '+r.dim,'≈ '+xpf(allEst),'all');
+    var cs=$('estCons'),home=k==='home';$('estConsH').hidden=!home;cs.hidden=!home;
+    if(home){
+      var dv=drives();
+      if(dv.n>0){
+        var per100=100/dv.kmkwh,lk=dv.last;
+        cs.innerHTML=row('Sur 100 km','≈ '+nf1.format(per100)+'\u00a0kWh','key')
+          +row('Coût sur 100 km à la maison','≈ '+xpf(per100/acEff()*homePrice()))
+          +row('Calculé sur',dv.n+' trajet'+(dv.n>1?'s':'')+' · '+nf0.format(dv.km)+'\u00a0km')
+          +(lk?row('Dernier trajet',nf0.format(lk.km)+'\u00a0km · '+nf1.format(lk.kwh/lk.km*100)+'\u00a0kWh/100\u00a0km'):'');
+      }else cs.innerHTML=row('Sur 100 km','mets le kilométrage sur 2 charges');
+    }
     $('estWrap').hidden=false;document.body.classList.add('lock');
   }
   function closeEst(){$('estWrap').hidden=true;if($('sheetWrap').hidden&&$('pickWrap').hidden&&$('vizWrap').hidden&&$('histWrap').hidden)document.body.classList.remove('lock');}
@@ -1514,7 +1568,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=18,APP_D='2026-12-10T09:32';
+  var APP_V=19,APP_D='2026-12-13T14:07';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1558,7 +1612,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     return JSON.stringify({app:'suivi-energie',v:1,exportedAt:new Date().toISOString(),
       pleins:S.entries.map(function(e){return {id:e.id,data:{date:e.date,type:e.type,qty:e.qty,unit:e.unit,total:e.total,note:e.note,createdAt:e.createdAt,km:e.km,full:e.full}};}),
       charges:S.hist.map(function(h){return {id:h.id,data:{plugAt:h.plugAt,endAt:h.endAt,plugPct:h.plugPct,endPct:h.endPct,kwhBatt:h.kwhBatt,kwhGrid:h.kwhGrid,fromCharger:h.fromCharger,power:h.power}};}),
-      charge:S.charge,viz:vizStyle,kwhPrice:homePrice()});
+      charge:S.charge,viz:vizStyle,kwhPrice:homePrice(),learn:learnGet()});
   }
   $('expBtn').addEventListener('click',function(){
     var txt=exportData(),msg=$('bakMsg'),n=S.entries.length,h=S.hist.length;
@@ -1578,6 +1632,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var chg=false;
     if(o.charge&&typeof o.charge==='object'){var ic=normCharge(o.charge);if((ic.active&&(!S.charge.active||ic.updatedAt>S.charge.updatedAt))||(!ic.active&&!S.charge.active)){var keep=S.charge.eff;S.charge=ic;if(!S.charge.eff&&keep)S.charge.eff=keep;chg=ic.active;saveCharge();}}
     var kp=Number(o.kwhPrice);if(kp>0&&kp<1000)lsSet(LS_PRICE,kp);
+    if(o.learn&&typeof o.learn==='object'&&o.learn.eff&&(o.learn.n||0)>=learnCount())lsSet(LS_LEARN,o.learn);
     var vz=Number(o.viz);if(vz>=1&&vz<=6){vizStyle=vz;try{localStorage.setItem('suivi-viz',String(vz));}catch(e){}vizKey='';}
     rebuild();render();refreshStatus();flush();renderVizSheet();
     $('impTxt').value='';$('impBox').hidden=true;
@@ -2316,12 +2371,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(!r||typeof r!=='object')r={};
     var pct=scanNum(r.battery_pct),pw=scanNum(r.power_kw),mins=scanNum(r.minutes_to_full),kwh=scanNum(r.kwh_delivered),got=[];
     if(!(pct>0&&pct<=100))pct=NaN;else pct=Math.max(FLOOR,Math.round(pct));
-    if(pct<100&&mins>0&&pw>0&&pw<40){var ef=((100-pct)/100*BATT)/(mins/60)/pw;if(ef>=0.8&&ef<=1)S.charge.eff=Math.round(ef*1000)/1000;}
     if(!(pw>0)&&pct<100&&mins>0)pw=((100-pct)/100*BATT)/(mins/60)/acEff();
     if(pw>0)pw=Math.min(60,Math.max(0.5,Math.round(pw*10)/10));else pw=NaN;
     var c=S.charge,at=Number(r.at)>0&&Number(r.at)<=Date.now()+6e5&&Number(r.at)>=c.plugAt?Number(r.at):Date.now();
     if(c.active){
-      if(pct>0){c.startPct=pct;c.startAt=at;c.plugPct=Math.min(c.plugPct,pct);}
+      if(pw>0&&pw<40&&Math.abs(pw-c.power)>=0.05){c.power=pw;c.eff=0;c.effHi=0;}
+      if(pct>0){var lp=learnProgress(c,c.startPct,pct,(at-c.startAt)/36e5),ll=pct<100&&mins>0&&learnLeft(c,pct,mins);if(lp||ll)got.push('vitesse affinée');
+        c.startPct=pct;c.startAt=at;c.plugPct=Math.min(c.plugPct,pct);}
       else if(pw>0){var n=chargeNow();c.startPct=Math.max(FLOOR,n.pct);c.startAt=Date.now();}
       if(kwh>0){c.kwhSeen=Math.round(kwh*10)/10;got.push(nf1.format(c.kwhSeen)+' kWh chargés');}
     }else if(pct>0){$('chPct').value=pct;}

@@ -69,6 +69,10 @@
   Photos: in the installed app they are read on the phone with Tesseract.js (as in ACI LOG): readChargeScreen finds the car
   screen, straightens it and reads fixed regions of the BYD charge page (% middle, power bottom left, time left right, clock top
   left; checked on the owner's 2026-12-01 19:55 photo: 84 %, 1.9 kW, 2 h 48); readReceipt for tickets. In the artifact, Claude reads them.
+  Charging speed is learned across charges (localStorage "energie-learn", in the export): per power, efficiency below 80 % and
+  80-100 %; each Corriger % / photo adds a sample (real progress since the last reading, weight = hours; car's time left, weight 1).
+  The Maison sheet (tap the Maison tile) shows kWh/100 km from consecutive charges that have the odometer (battery % used,
+  plus public charges in between at 0.93), rejecting > 12 km/kWh (engine ran).
 - Énergie mailbox (Claude → the owner's installed Énergie app, no Netlify): `energie/inbox.json` is published with the site and
   polled by the app (on open, when it comes back to the foreground, every minute). Each message is encrypted for the phone's
   own public key (ECDH P-256 + HKDF + AES-GCM), so the public file reveals nothing; `energie/box-keys.json` holds only public keys.
