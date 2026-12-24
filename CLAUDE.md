@@ -81,3 +81,9 @@
   screen: payload `{msg, charge:{startPct, startAt: time of the photo in ms, power, eff}}` with
   eff = ((100−pct)/100 × 29.58) / (minutes left / 60) / kW (keep it only if 0.8–1). The app applies a charge reading only if it
   is newer than its own; `pleins:[{id,data}]` adds fill-ups (e.g. from a receipt photo), `del:[id]` removes them.
+- Home charger control (Borne maison, Charge tab): the owner's AFEEV charger is a Tuya (Smart Life) device. `netlify/functions/tuya.mjs`
+  (/api/tuya) is a relay that signs Tuya Cloud v2 requests (HMAC-SHA256, scheme verified against the reference impl) and keeps the
+  secret server-side. GET returns the status map; POST {on:bool} toggles DP `switch`, POST {current:6|8|10|13|16} sets DP `charge_cur_set`.
+  Env vars on Netlify: TUYA_ID, TUYA_SECRET, TUYA_DEVICE (bf70a3ce986a85cd59xb8a), TUYA_REGION (eu). CORS limited to the owner origin.
+  The app's Borne card polls it; it stays hidden unless the relay answers ok. DPs: switch, charge_cur_set, work_state, power_total,
+  forward_energy_total & charge_energy_once (0.01 kWh), temp_current. Changes to tuya.mjs need a `[netlify]` deploy.

@@ -345,6 +345,18 @@ button{font:inherit;color:inherit}
 .sim-link{text-align:center;color:var(--elec);font-size:18px;line-height:1;margin:-2px 0 -6px}
 .sim-note{text-align:center;font-size:13px;color:var(--muted);margin:4px 0 0}
 .sim-note b{color:var(--ink)}
+.borne{display:grid;gap:12px;margin-bottom:14px}
+.borne[hidden]{display:none}
+.borne-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.borne-state{font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:.02em}
+.borne-state.live{color:var(--home)}
+.borne-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.borne-tiles .cst{padding:12px 10px}
+.borne-tiles .cst b{font-size:22px}
+.borne .btn.stop{background:linear-gradient(90deg,#FB7185,#FBBF24);color:#1A0B0B}
+.borne-msg{font-size:13px;color:var(--muted);text-align:center;margin:0}
+.borne-msg[hidden]{display:none}
+.borne-msg.err{color:#FCA5A5}
 .ytot-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .ytot-amt{font-family:var(--display);font-weight:600;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ytot-split{display:grid;gap:8px}
@@ -620,6 +632,26 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   </div>
 
   <section class="card view" id="viewCh" role="tabpanel" aria-labelledby="tabCh" hidden>
+      <div class="card borne" id="borneCard" hidden>
+        <div class="borne-head"><span class="eyebrow">Borne maison</span><span class="borne-state" id="borneState">—</span></div>
+        <div class="borne-tiles">
+          <div class="cst"><span class="eyebrow">Session</span><b id="borneOnce">—</b><span>kWh</span></div>
+          <div class="cst"><span class="eyebrow">Total borne</span><b id="borneTotal">—</b><span>kWh</span></div>
+          <div class="cst"><span class="eyebrow">Température</span><b id="borneTemp">—</b><span>°C</span></div>
+        </div>
+        <button type="button" class="btn primary" id="borneToggle">Démarrer la charge</button>
+        <div class="field">
+          <span class="flabel" id="borneAmpLab">Ampérage</span>
+          <div class="chips" id="borneAmps" role="radiogroup" aria-labelledby="borneAmpLab">
+            <button type="button" role="radio" data-a="6" aria-checked="false">6<small>A</small></button>
+            <button type="button" role="radio" data-a="8" aria-checked="false">8<small>A</small></button>
+            <button type="button" role="radio" data-a="10" aria-checked="false">10<small>A</small></button>
+            <button type="button" role="radio" data-a="13" aria-checked="false">13<small>A</small></button>
+            <button type="button" role="radio" data-a="16" aria-checked="false">16<small>A</small></button>
+          </div>
+        </div>
+        <p class="borne-msg" id="borneMsg" role="status" hidden></p>
+      </div>
       <div class="ch" id="chSetup">
         <div class="ch-top">
           <div class="ch-ring small" id="chRingSetup"></div>
@@ -1568,7 +1600,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=19,APP_D='2026-12-13T14:07';
+  var APP_V=20,APP_D='2026-12-25T09:06';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1581,6 +1613,52 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }).catch(function(){});
   }
   $('verUpd').addEventListener('click',function(){this.textContent='Mise à jour…';location.reload();});
+
+  /* ---------- Borne maison (chargeur AFEEV via Tuya) : état en direct + démarrer/arrêter + ampérage.
+     Parle au relais Netlify /api/tuya, qui garde la clé Tuya côté serveur. Visible seulement si le relais répond. ---------- */
+  var TUYA_API='https://aci-log.netlify.app/api/tuya',borneOn=false,borneBusy=false,borneShown=false,borneAmp=0;
+  function borneLabel(ws,sw){
+    var m={charger_free:'Libre',charger_charging:'En charge',charging:'En charge',charger_end:'Charge terminée',
+      charger_insert:'Branchée',charger_wait:'En attente',charger_pause:'En pause',charger_fault:'Défaut',fault:'Défaut'};
+    if(m[ws])return m[ws];
+    return sw?'En charge':'À l’arrêt';
+  }
+  function borneRender(st){
+    if(!st)return;
+    var ws=st.work_state,sw=st.switch===true,live=sw||ws==='charger_charging'||ws==='charging'||(Number(st.power_total)>0);
+    var lab=$('borneState');lab.textContent=borneLabel(ws,sw);lab.className='borne-state'+(live?' live':'');
+    $('borneOnce').textContent=nf1.format((Number(st.charge_energy_once)||0)/100);
+    $('borneTotal').textContent=nf1.format((Number(st.forward_energy_total)||0)/100);
+    $('borneTemp').textContent=st.temp_current!=null?nf0.format(Number(st.temp_current)):'—';
+    borneOn=sw;
+    var btn=$('borneToggle');btn.textContent=sw?'Arrêter la charge':'Démarrer la charge';btn.className='btn '+(sw?'stop':'primary');
+    borneAmp=Number(st.charge_cur_set)||0;
+    document.querySelectorAll('#borneAmps button').forEach(function(b){b.setAttribute('aria-checked',String(Number(b.getAttribute('data-a'))===borneAmp));});
+  }
+  function borneFetch(opts){
+    return withTimeout(fetch(TUYA_API,opts||{}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){j._http=r.status;return j;});}),12000,'net');
+  }
+  function borneLoad(quiet){
+    if(isOffline())return;
+    borneFetch({cache:'no-store'}).then(function(j){
+      if(j&&j.ok&&j.state){$('borneCard').hidden=false;borneShown=true;borneRender(j.state);if(!borneBusy){$('borneMsg').hidden=true;}}
+      else if(!borneShown){$('borneCard').hidden=true;}
+    }).catch(function(){if(!borneShown)$('borneCard').hidden=true;});
+  }
+  function borneMsg(t,err){var m=$('borneMsg');m.textContent=t||'';m.hidden=!t;m.className='borne-msg'+(err?' err':'');}
+  function borneSend(body){
+    if(borneBusy)return;borneBusy=true;
+    var btn=$('borneToggle');btn.disabled=true;document.querySelectorAll('#borneAmps button').forEach(function(b){b.disabled=true;});
+    borneMsg('Envoi…');
+    borneFetch({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(j){
+      if(j&&j.ok&&j.state){borneRender(j.state);borneMsg('');}
+      else borneMsg(j&&j.error==='not configured'?'Borne pas encore configurée sur le serveur.':'Commande refusée par la borne.',true);
+    }).catch(function(){borneMsg('Pas de réponse. Vérifie ta connexion.',true);})
+    .then(function(){borneBusy=false;btn.disabled=false;document.querySelectorAll('#borneAmps button').forEach(function(b){b.disabled=false;});});
+  }
+  $('borneToggle').addEventListener('click',function(){borneSend({on:!borneOn});});
+  $('borneAmps').addEventListener('click',function(e){var b=e.target.closest('button[data-a]');if(b)borneSend({current:Number(b.getAttribute('data-a'))});});
+  setInterval(function(){if(!document.hidden&&!$('viewCh').hidden&&borneShown&&!borneBusy)borneLoad(true);},20000);
 
   /* ---------- Pull down at the top of the page to reload: newest version of the app, Claude's updates, fresh data ---------- */
   if(window.STANDALONE&&'ontouchstart' in window){
@@ -1786,7 +1864,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('viewDep').hidden=ch;$('viewCh').hidden=!ch;$('vizBtn').hidden=false;$('histBtn').hidden=!ch;
     $('addBtn').hidden=ch||!S.canWrite;
     try{localStorage.setItem('suivi-tab',ch?'charge':'dep');}catch(e){}
-    if(ch)renderCharge();
+    if(ch){renderCharge();borneLoad();}
   }
   $('tabDep').addEventListener('click',function(){showTab('dep');window.scrollTo(0,0);});
   $('tabCh').addEventListener('click',function(){showTab('charge');window.scrollTo(0,0);});
