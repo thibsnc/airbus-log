@@ -5,6 +5,11 @@
   # Only build when the commit message contains [netlify]; every other push is skipped.
   ignore = "git log -1 --pretty=%B | grep -q '\\[netlify\\]' && exit 1 || exit 0"
 
+[build.environment]
+  # TUYA_DEVICE (device id) and TUYA_REGION (eu) are not real secrets — the real ones are TUYA_ID/TUYA_SECRET,
+  # which are never in the repo. Tell the secrets scanner to ignore these two so a doc/source mention can't fail the build.
+  SECRETS_SCAN_OMIT_KEYS = "TUYA_DEVICE,TUYA_REGION"
+
 [functions]
   directory = "netlify/functions"
 

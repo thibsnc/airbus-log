@@ -84,6 +84,8 @@
 - Home charger control (Borne maison, Charge tab): the owner's AFEEV charger is a Tuya (Smart Life) device. `netlify/functions/tuya.mjs`
   (/api/tuya) is a relay that signs Tuya Cloud v2 requests (HMAC-SHA256, scheme verified against the reference impl) and keeps the
   secret server-side. GET returns the status map; POST {on:bool} toggles DP `switch`, POST {current:6|8|10|13|16} sets DP `charge_cur_set`.
-  Env vars on Netlify: TUYA_ID, TUYA_SECRET, TUYA_DEVICE (bf70a3ce986a85cd59xb8a), TUYA_REGION (eu). CORS limited to the owner origin.
+  Env vars on Netlify: TUYA_ID, TUYA_SECRET, TUYA_DEVICE, TUYA_REGION (= eu). The real values live ONLY in Netlify env, never in the repo:
+  Netlify's secrets scanner fails the build if an env var's value appears in any repo file or build output (it caught the device id here once).
+  TUYA_DEVICE and TUYA_REGION are listed in SECRETS_SCAN_OMIT_KEYS in netlify.toml (non-secret identifiers); TUYA_ID/TUYA_SECRET stay scanned. CORS limited to the owner origin.
   The app's Borne card polls it; it stays hidden unless the relay answers ok. DPs: switch, charge_cur_set, work_state, power_total,
   forward_energy_total & charge_energy_once (0.01 kWh), temp_current. Changes to tuya.mjs need a `[netlify]` deploy.
