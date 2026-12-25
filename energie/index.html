@@ -1638,7 +1638,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=31,APP_D='2026-12-25T22:06';
+  var APP_V=32,APP_D='2026-12-25T22:13';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1674,6 +1674,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     $('bornePower').textContent=live?(borneLivePower>0.05?(Math.round(borneLivePower*100)/100).toFixed(2).replace('.',','):(_ptot>0?nf1.format(_ptot):'\u2026')):'—';
     $('borneVolt').textContent=(live&&ph&&ph.v>0)?nf0.format(ph.v):'—';
     $('borneCur').textContent=(live&&ph&&ph.a>0)?nf1.format(ph.a):'—';
+    if(S.charge&&S.charge.active&&borneLivePower>0.3){var _rp=Math.round(borneLivePower*10)/10;if(Math.abs((S.charge.power||0)-_rp)>0.05){S.charge.power=_rp;saveCharge();}}
     $('borneTotal').textContent=nf1.format((Number(st.forward_energy_total)||0)/100);
     $('borneTemp').textContent=st.temp_current!=null?nf0.format(Number(st.temp_current)):'—';
     borneOn=sw;
@@ -1718,7 +1719,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     .then(function(){borneBusy=false;btn.disabled=false;document.querySelectorAll('#borneAmps button').forEach(function(b){b.disabled=false;});if(done)done(ok);});
   }
   function ampPower(){return borneAmp>0?Math.round(borneAmp*0.23*10)/10:0;}
-  function syncBornePower(){if(!borneShown)return;var pw=ampPower();if(pw>0&&Math.abs((S.charge.power||0)-pw)>0.05){S.charge.power=pw;saveCharge();if(!$('viewCh').hidden)renderCharge();}}
+  function syncBornePower(){if(!borneShown)return;if(S.charge&&S.charge.active&&borneLivePower>0.3)return;var pw=ampPower();if(pw>0&&Math.abs((S.charge.power||0)-pw)>0.05){S.charge.power=pw;saveCharge();if(!$('viewCh').hidden)renderCharge();}}
   function startSuiviFromBorne(){
     var sp=Number($('chPct').value);
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=Date.now();
