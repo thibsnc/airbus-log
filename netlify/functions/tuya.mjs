@@ -32,11 +32,11 @@ async function tuya(method, path, bodyObj, token) {
   if (!j || j.success !== true) throw new Error((j && (j.msg || j.code)) ? `${j.code || ""} ${j.msg || ""}`.trim() : "tuya " + r.status);
   return j.result;
 }
-async function stateMap(token) {
-  const list = await tuya("GET", `/v1.0/devices/${DEVICE}/status`, null, token);
+async function deviceInfo(token) {
+  const r = await tuya("GET", `/v1.0/devices/${DEVICE}`, null, token);
   const m = {};
-  for (const s of list) m[s.code] = s.value;
-  return m;
+  for (const s of (r.status || [])) m[s.code] = s.value;
+  return { online: r.online === true, state: m };
 }
 
 export default async (req) => {
@@ -47,7 +47,7 @@ export default async (req) => {
   if (!ID || !SECRET || !DEVICE) return json({ error: "not configured" }, 500);
   try {
     const token = (await tuya("GET", "/v1.0/token?grant_type=1", null, "")).access_token;
-    if (req.method === "GET") return json({ ok: true, state: await stateMap(token) });
+    if (req.method === "GET") { const d = await deviceInfo(token); return json({ ok: true, online: d.online, state: d.state }); }
     if (req.method === "POST") {
       let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
       const commands = [];
@@ -59,7 +59,7 @@ export default async (req) => {
       }
       if (!commands.length) return json({ error: "no command" }, 400);
       await tuya("POST", `/v1.0/devices/${DEVICE}/commands`, { commands }, token);
-      return json({ ok: true, state: await stateMap(token) });
+      const d = await deviceInfo(token); return json({ ok: true, online: d.online, state: d.state });
     }
     return json({ error: "method" }, 405);
   } catch (e) {

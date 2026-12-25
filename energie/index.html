@@ -1624,7 +1624,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=23,APP_D='2026-12-25T11:31';
+  var APP_V=24,APP_D='2026-12-25T11:39';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1662,21 +1662,23 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function borneFetch(opts){
     return withTimeout(fetch(TUYA_API,opts||{}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){j._http=r.status;return j;});}),12000,'net');
   }
-  function borneConnSet(ok){
-    var e=$('borneConn');if(e){e.className='borne-conn '+(ok?'on':'off');e.textContent=ok?'Connectée':'Non joignable';}
+  function borneConnSet(ok,kind){
+    var e=$('borneConn');if(e){e.className='borne-conn '+(ok?'on':'off');e.textContent=ok?'Connectée':(kind==='off'?'Hors ligne':'Non joignable');}
     var btn=$('borneToggle'),amps=document.querySelectorAll('#borneAmps button');
     if(ok){if(!borneBusy){btn.disabled=false;amps.forEach(function(b){b.disabled=false;});$('borneMsg').hidden=true;}}
-    else{$('borneState').textContent='—';btn.disabled=true;amps.forEach(function(b){b.disabled=true;});borneMsg('Borne non joignable — pas de réseau, ou borne non alimentée.',false);}
+    else{$('borneState').textContent='—';btn.disabled=true;amps.forEach(function(b){b.disabled=true;});borneMsg(kind==='off'?'Borne hors ligne — éteinte ou non alimentée.':'Borne non joignable — pas de réseau.',false);}
   }
   function borneLoad(quiet){
     var known=borneShown||!!lsGet(LS_BSEEN);
     if(known)$('borneCard').hidden=false;
-    if(isOffline()){if(known)borneConnSet(false);return;}
+    if(isOffline()){if(known)borneConnSet(false,'net');return;}
     borneFetch({cache:'no-store'}).then(function(j){
-      if(j&&j.ok&&j.state){$('borneCard').hidden=false;borneShown=true;lsSet(LS_BSEEN,1);borneConnSet(true);borneRender(j.state);applyBorneMode(true);if(S.charge&&S.charge.active)renderCharge();}
-      else if(known)borneConnSet(false);
+      if(j&&j.ok&&j.state){$('borneCard').hidden=false;borneShown=true;lsSet(LS_BSEEN,1);
+        if(j.online===false){borneConnSet(false,'off');}
+        else{borneConnSet(true);borneRender(j.state);applyBorneMode(true);if(S.charge&&S.charge.active)renderCharge();}}
+      else if(known)borneConnSet(false,'net');
       else $('borneCard').hidden=true;
-    }).catch(function(){if(known)borneConnSet(false);else $('borneCard').hidden=true;});
+    }).catch(function(){if(known)borneConnSet(false,'net');else $('borneCard').hidden=true;});
   }
   function borneMsg(t,err){var m=$('borneMsg');m.textContent=t||'';m.hidden=!t;m.className='borne-msg'+(err?' err':'');}
   function borneSend(body,done){
