@@ -47,7 +47,12 @@ export default async (req) => {
   if (!ID || !SECRET || !DEVICE) return json({ error: "not configured" }, 500);
   try {
     const token = (await tuya("GET", "/v1.0/token?grant_type=1", null, "")).access_token;
-    if (req.method === "GET") { const d = await deviceInfo(token); return json({ ok: true, online: d.online, state: d.state }); }
+    if (req.method === "GET") {
+      const d = await deviceInfo(token);
+      const props = {};
+      try { const p = await tuya("GET", `/v2.0/cloud/thing/${DEVICE}/shadow/properties`, null, token); for (const s of (p.properties || [])) props[s.code] = s.value; } catch (_) {}
+      return json({ ok: true, online: d.online, state: { ...d.state, ...props } });
+    }
     if (req.method === "POST") {
       let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
       const commands = [];
