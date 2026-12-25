@@ -1127,7 +1127,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     c=c&&typeof c==='object'?c:{};var p=Number(c.power);
     var sp=Math.min(100,Math.max(FLOOR,isFinite(Number(c.startPct))?Number(c.startPct):FLOOR)),sa=Number(c.startAt)||0;
     var pp=Number(c.plugPct),pa=Number(c.plugAt);
-    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.75&&Number(c.eff)<=1)?Number(c.eff):0,effHi:(Number(c.effHi)>=0.75&&Number(c.effHi)<=1)?Number(c.effHi):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,odo:Number(c.odo)>0&&Number(c.odo)<2e6?Math.round(Number(c.odo)):0,updatedAt:Number(c.updatedAt)||0};
+    return {active:c.active===true&&sa>0,startPct:sp,startAt:sa,plugPct:isFinite(pp)&&pp>=FLOOR&&pp<=sp?pp:sp,plugAt:pa>0&&pa<=sa?pa:sa,kwhSeen:Number(c.kwhSeen)>0?Number(c.kwhSeen):0,eff:(Number(c.eff)>=0.75&&Number(c.eff)<=1)?Number(c.eff):0,effHi:(Number(c.effHi)>=0.75&&Number(c.effHi)<=1)?Number(c.effHi):0,power:(p>=0.5&&p<=60)?Math.round(p*10)/10:1.8,odo:Number(c.odo)>0&&Number(c.odo)<2e6?Math.round(Number(c.odo)):0,borneStart:Number(c.borneStart)>=0?Number(c.borneStart):0,effTime:(Number(c.effTime)>0.1&&Number(c.effTime)<10)?Number(c.effTime):0,updatedAt:Number(c.updatedAt)||0};
   }
   function pushCharge(){
     if(!S.db){chargeDirty=true;return;}
@@ -1157,10 +1157,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var c=S.charge,r=chargeRate(c.power),g=borneGrid(c),pct,added,p=c.power,left;
     if(g>=0){
       var eff=effFor(c.power,'lo');added=g*eff;pct=Math.min(100,c.plugPct+added/BATT*100);
-      p=borneLivePower||livePowerNow()||c.power;var remB=Math.max(0,100-pct)/100*BATT;
-      left=p>0.3?(remB/eff)/p:hoursToFull(pct,c.power);
+      p=borneLivePower||livePowerNow()||c.power;var remB=Math.max(0,100-pct)/100*BATT,de=c.effTime>0?c.effTime:eff;
+      left=p>0.3?(remB/de)/p:hoursToFull(pct,c.power);
     }else{
-      pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5);added=Math.max(0,pct-c.plugPct)/100*BATT;left=hoursToFull(pct,c.power);
+      pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5);added=Math.max(0,pct-c.plugPct)/100*BATT;
+      left=c.effTime>0?((Math.max(0,100-pct)/100*BATT)/c.effTime)/(borneLivePower||c.power):hoursToFull(pct,c.power);
     }
     return {pct:pct,left:left,added:added,grid:g>=0?g:added/r.eff,power:p,km:added/kwhPerKm(),range:Math.max(0,pct-FLOOR)/100*BATT/kwhPerKm()};
   }
@@ -1305,7 +1306,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   $('chGo').addEventListener('click',function(){
     var sp=Number($('chPct').value);
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=startFromInput();
-    S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;S.charge.eff=0;S.charge.effHi=0;
+    S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;S.charge.eff=0;S.charge.effHi=0;S.charge.borneStart=0;S.charge.effTime=0;
     var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
     chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
   });
@@ -1323,7 +1324,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(!r.dc){
       if(g>=0.3&&v>c.plugPct)learnt=learnEff(c,((v-c.plugPct)/100*BATT)/g,3)||learnt;
       else learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;
-      if(mins>0){var pw=borneLivePower||livePowerNow();if(g>=0.3&&pw>0.3)learnt=learnEff(c,((100-c.plugPct)/100*BATT)/(g+pw*(mins/60)),2)||learnt;else if(v<100)learnt=learnLeft(c,v,mins)||learnt;}
+      if(mins>0&&v<100){var pw=borneLivePower||livePowerNow()||c.power;if(pw>0.3){c.effTime=((100-v)/100*BATT)/(pw*(mins/60));learnt=true;}else learnt=learnLeft(c,v,mins)||learnt;}
     }
     c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
     if(learnt)flashLearn();
@@ -1638,7 +1639,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=32,APP_D='2026-12-25T22:13';
+  var APP_V=33,APP_D='2026-12-25T22:24';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1725,7 +1726,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=Date.now();
     S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;S.charge.eff=0;S.charge.effHi=0;
     S.charge.power=ampPower()||S.charge.power||3.6;
-    S.charge.borneStart=borneSessKwh;
+    S.charge.borneStart=borneSessKwh;S.charge.effTime=0;
     var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
     chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
   }
