@@ -1152,7 +1152,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var c=S.charge,r=chargeRate(c.power),g=borneGrid(c),pct,added,p=c.power,left;
     if(g>=0){
       var eff=effFor(c.power,'lo');added=g*eff;pct=Math.min(100,c.plugPct+added/BATT*100);
-      p=livePowerNow()||c.power;var remB=Math.max(0,100-pct)/100*BATT;
+      p=borneLivePower||livePowerNow()||c.power;var remB=Math.max(0,100-pct)/100*BATT;
       left=p>0.3?(remB/eff)/p:hoursToFull(pct,c.power);
     }else{
       pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5);added=Math.max(0,pct-c.plugPct)/100*BATT;left=hoursToFull(pct,c.power);
@@ -1318,7 +1318,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     if(!r.dc){
       if(g>=0.3&&v>c.plugPct)learnt=learnEff(c,((v-c.plugPct)/100*BATT)/g,3)||learnt;
       else learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;
-      if(mins>0){var pw=livePowerNow();if(g>=0.3&&pw>0.3)learnt=learnEff(c,((100-c.plugPct)/100*BATT)/(g+pw*(mins/60)),2)||learnt;else if(v<100)learnt=learnLeft(c,v,mins)||learnt;}
+      if(mins>0){var pw=borneLivePower||livePowerNow();if(g>=0.3&&pw>0.3)learnt=learnEff(c,((100-c.plugPct)/100*BATT)/(g+pw*(mins/60)),2)||learnt;else if(v<100)learnt=learnLeft(c,v,mins)||learnt;}
     }
     c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
     if(learnt)flashLearn();
@@ -1633,7 +1633,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=25,APP_D='2026-12-25T14:04';
+  var APP_V=26,APP_D='2026-12-25T14:21';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1649,7 +1649,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
 
   /* ---------- Borne maison (chargeur AFEEV via Tuya) : état en direct + démarrer/arrêter + ampérage.
      Parle au relais Netlify /api/tuya, qui garde la clé Tuya côté serveur. Visible seulement si le relais répond. ---------- */
-  var TUYA_API='https://aci-log.netlify.app/api/tuya',borneOn=false,borneBusy=false,borneShown=false,borneAmp=0,borneSessKwh=0,LS_BSEEN='energie-borne-seen',LS_BATT='energie-batt';
+  var TUYA_API='https://aci-log.netlify.app/api/tuya',borneOn=false,borneBusy=false,borneShown=false,borneAmp=0,borneSessKwh=0,LS_BSEEN='energie-borne-seen',LS_BATT='energie-batt',borneLivePower=0,borneLastFwd=0,borneLastT=0;
   function borneLabel(ws,sw){
     var m={charger_free:'Libre',charger_charging:'En charge',charging:'En charge',charger_end:'Charge terminée',
       charger_insert:'Branchée',charger_wait:'En attente',charger_pause:'En pause',charger_fault:'Défaut',fault:'Défaut'};
@@ -1661,7 +1661,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var ws=st.work_state,sw=st.switch===true,live=sw||ws==='charger_charging'||ws==='charging'||(Number(st.power_total)>0);
     var lab=$('borneState');lab.textContent=borneLabel(ws,sw);lab.className='borne-state'+(live?' live':'');
     borneSessKwh=(Number(st.charge_energy_once)||0)/100;$('borneOnce').textContent=nf1.format(borneSessKwh);
-    var _lp=livePowerNow();$('bornePower').textContent=_lp>0?nf1.format(_lp):'—';
+    var _fwd=(Number(st.forward_energy_total)||0)/100,_now=Date.now();
+    if(!live){borneLivePower=0;borneLastT=0;}
+    else if(!borneLastT||_fwd<borneLastFwd){borneLastFwd=_fwd;borneLastT=_now;}
+    else{var _dh=(_now-borneLastT)/36e5;if(_dh>0.008){var _p=(_fwd-borneLastFwd)/_dh;if(_p>=0&&_p<60)borneLivePower=_p;}if(_dh>0.05){borneLastFwd=_fwd;borneLastT=_now;}}
+    $('bornePower').textContent=live?(borneLivePower>0.1?nf1.format(borneLivePower):'\u2026'):'—';
     $('borneTotal').textContent=nf1.format((Number(st.forward_energy_total)||0)/100);
     $('borneTemp').textContent=st.temp_current!=null?nf0.format(Number(st.temp_current)):'—';
     borneOn=sw;
