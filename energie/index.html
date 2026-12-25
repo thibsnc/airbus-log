@@ -1639,7 +1639,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=34,APP_D='2026-12-25T22:30';
+  var APP_V=35,APP_D='2026-12-25T22:37';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1940,6 +1940,9 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     });
   });
   if(window.STANDALONE&&'serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});}catch(e){}}
+  /* Auto-update: on launch, if a newer version is published, clear caches and reload once (ends the stale-cache problem). */
+  function autoUpdate(){if(!window.STANDALONE||isOffline())return;fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&Number(j.v)>APP_V&&!sessionStorage.getItem('eupd')){try{sessionStorage.setItem('eupd','1');}catch(e){}var go=function(){location.reload();};if(window.caches&&caches.keys){caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(go,go);}else go();}}).catch(function(){});}
+  autoUpdate();document.addEventListener('visibilitychange',function(){if(!document.hidden)autoUpdate();});
 
   function showTab(t){
     var ch=t==='charge';
