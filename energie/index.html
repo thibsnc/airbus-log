@@ -648,9 +648,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         <div class="borne-head"><span class="borne-head-l"><span class="eyebrow">Borne maison</span><span class="borne-conn off" id="borneConn">Connexion…</span></span><span class="borne-state" id="borneState">—</span></div>
         <div class="borne-tiles">
           <div class="cst"><span class="eyebrow">Puissance</span><b id="bornePower">—</b><span>kW</span></div>
+          <div class="cst"><span class="eyebrow">Tension</span><b id="borneVolt">—</b><span>V</span></div>
+          <div class="cst"><span class="eyebrow">Courant</span><b id="borneCur">—</b><span>A</span></div>
+          <div class="cst"><span class="eyebrow">Température</span><b id="borneTemp">—</b><span>°C</span></div>
           <div class="cst"><span class="eyebrow">Session</span><b id="borneOnce">—</b><span>kWh</span></div>
           <div class="cst"><span class="eyebrow">Total borne</span><b id="borneTotal">—</b><span>kWh</span></div>
-          <div class="cst"><span class="eyebrow">Température</span><b id="borneTemp">—</b><span>°C</span></div>
         </div>
         <button type="button" class="btn primary" id="borneToggle">Démarrer la charge</button>
         <div class="field" id="borneAmpField">
@@ -1108,6 +1110,8 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function learnEff(c,e,w){if(!(e>=0.75&&e<=1))return false;if(!learnAdd(c.power,'lo',e,w))return false;c.eff=Math.round(e*1000)/1000;return true;}
   /* real average charging power (kW) = energy delivered by the box since plug-in / elapsed hours; 0 if not measurable yet */
   function livePowerNow(){var c=S.charge;if(!(borneShown&&c&&c.active&&c.borneStart!=null))return 0;var g=borneSessKwh-(c.borneStart||0);if(g<0)g=borneSessKwh;var h=(Date.now()-(c.plugAt||c.startAt))/36e5;return (h>0.05&&g>0.1)?g/h:0;}
+  /* Tuya phase_a raw DP (Base64): bytes [V*10 (2B), A*1000 (3B), W (3B)] -> {v, a, kw} — real voltage/current/power */
+  function decPhase(b64){if(!b64||typeof b64!=='string')return null;try{var bin=atob(b64),by=[],i;for(i=0;i<bin.length;i++)by.push(bin.charCodeAt(i));if(by.length<8)return null;return {v:((by[0]<<8)|by[1])/10,a:((by[2]<<16)|(by[3]<<8)|by[4])/1000,kw:((by[5]<<16)|(by[6]<<8)|by[7])/1000};}catch(e){return null;}}
   function learnCount(){return learnGet().n||0;}
   function fmtDur(h){var m=Math.max(0,Math.round(h*60)),hh=Math.floor(m/60),mm=m%60;return hh?hh+' h '+pad(mm):mm+' min';}
   function fmtClock(ms){
@@ -1634,7 +1638,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=30,APP_D='2026-12-25T21:33';
+  var APP_V=31,APP_D='2026-12-25T22:06';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1662,11 +1666,14 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var ws=st.work_state,sw=st.switch===true,live=sw||ws==='charger_charging'||ws==='charging'||(Number(st.power_total)>0);
     var lab=$('borneState');lab.textContent=borneLabel(ws,sw);lab.className='borne-state'+(live?' live':'');
     borneSessKwh=(Number(st.charge_energy_once)||0)/100;$('borneOnce').textContent=nf1.format(borneSessKwh);
-    var _se=borneSessKwh,_now=Date.now(),_ptot=Number(st.power_total)||0;
+    var _se=borneSessKwh,_now=Date.now(),_ptot=Number(st.power_total)||0,ph=decPhase(st.phase_a);
     if(!live){borneLivePower=0;borneLastT=0;}
+    else if(ph&&ph.kw>0.05){borneLivePower=ph.kw;borneLastFwd=_se;borneLastT=_now;}
     else if(!borneLastT||_se<borneLastFwd){borneLastFwd=_se;borneLastT=_now;}
     else{var _dh=(_now-borneLastT)/36e5,_p=(_se-borneLastFwd)/_dh;if(_dh>0.003&&_p>=0&&_p<60)borneLivePower=_p;if(_dh>0.025){borneLastFwd=_se;borneLastT=_now;}}
-    $('bornePower').textContent=live?(borneLivePower>0.1?nf1.format(borneLivePower):(_ptot>0?nf1.format(_ptot):'\u2026')):'—';
+    $('bornePower').textContent=live?(borneLivePower>0.05?(Math.round(borneLivePower*100)/100).toFixed(2).replace('.',','):(_ptot>0?nf1.format(_ptot):'\u2026')):'—';
+    $('borneVolt').textContent=(live&&ph&&ph.v>0)?nf0.format(ph.v):'—';
+    $('borneCur').textContent=(live&&ph&&ph.a>0)?nf1.format(ph.a):'—';
     $('borneTotal').textContent=nf1.format((Number(st.forward_energy_total)||0)/100);
     $('borneTemp').textContent=st.temp_current!=null?nf0.format(Number(st.temp_current)):'—';
     borneOn=sw;
