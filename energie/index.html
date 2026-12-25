@@ -1094,6 +1094,10 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     e=((100-pct)/100*BATT)/H/r.pin;if(!(e>=0.75&&e<=1))return false;
     learnAdd(c.power,'lo',e,0.5);learnAdd(c.power,'hi',e,0.5);c.eff=c.effHi=Math.round(e*1000)/1000;return true;
   }
+  /* energy really delivered by the charger since plug-in (box meter, measured), or -1 if unavailable */
+  function borneGrid(c){if(!(borneShown&&c&&c.active&&c.borneStart!=null&&borneSessKwh>0))return -1;var g=borneSessKwh-(c.borneStart||0);return g>=0?g:borneSessKwh;}
+  /* a direct efficiency measurement = battery kWh gained / real grid kWh — the most accurate sample, kept across charges */
+  function learnEff(c,e,w){if(!(e>=0.75&&e<=1))return false;if(!learnAdd(c.power,'lo',e,w))return false;c.eff=Math.round(e*1000)/1000;return true;}
   function learnCount(){return learnGet().n||0;}
   function fmtDur(h){var m=Math.max(0,Math.round(h*60)),hh=Math.floor(m/60),mm=m%60;return hh?hh+' h '+pad(mm):mm+' min';}
   function fmtClock(ms){
@@ -1136,15 +1140,16 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var t=d.getTime();if(t>now+60000)t-=864e5;return t;
   }
   function chargeNow(){
-    var c=S.charge,pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5),r=chargeRate(c.power);
-    var added=Math.max(0,pct-c.plugPct)/100*BATT;
-    return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:added/r.eff,km:added/kwhPerKm(),range:Math.max(0,pct-FLOOR)/100*BATT/kwhPerKm()};
+    var c=S.charge,r=chargeRate(c.power),g=borneGrid(c),pct,added;
+    if(g>=0){added=g*effFor(c.power,'lo');pct=Math.min(100,c.plugPct+added/BATT*100);}
+    else{pct=pctAfter(c.startPct,c.power,(Date.now()-c.startAt)/36e5);added=Math.max(0,pct-c.plugPct)/100*BATT;}
+    return {pct:pct,left:hoursToFull(pct,c.power),added:added,grid:g>=0?g:added/r.eff,km:added/kwhPerKm(),range:Math.max(0,pct-FLOOR)/100*BATT/kwhPerKm()};
   }
   /* Home price per kWh (what the meter counts, losses included) */
   var LS_PRICE='energie-kwh-price';
   function homePrice(){var v=Number(lsGet(LS_PRICE));return v>0&&v<1000?v:46;}
   function chargedHours(c){var end=c.startAt+hoursToFull(c.startPct,c.power)*36e5;return Math.max(0,(Math.min(Date.now(),end)-c.plugAt)/36e5);}
-  function chargeKwh(n){var c=S.charge,seen=c.kwhSeen||0,r=chargeRate(c.power);if(seen>0)return seen;return r.dc?n.grid:r.pin*chargedHours(c);}
+  function chargeKwh(n){var c=S.charge,seen=c.kwhSeen||0,r=chargeRate(c.power),g=borneGrid(c);if(g>=0)return g;if(seen>0)return seen;return r.dc?n.grid:r.pin*chargedHours(c);}
   function fullCost(c){var r=chargeRate(c.power),kwh=r.dc?Math.max(0,100-c.plugPct)/100*BATT/r.eff:r.pin*Math.max(0,(c.startAt-c.plugAt)/36e5+hoursToFull(c.startPct,c.power));return kwh*homePrice();}
   function chargeRing(start,cur){
     var C=2*Math.PI*50,a=C*start/100,b=C*Math.max(0,cur-start)/100,t=2*Math.PI*FLOOR/100;
@@ -1294,7 +1299,12 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var c=S.charge,now=Date.now(),r=chargeRate(c.power),h=parseNum($('chFixH').value),m=parseNum($('chFixM').value);
     var mins=(h>0?h*60:0)+(m>0?m:0),learnt=false;
     /* Learn the real charging speed: how far it really went since the last reading, and the time left shown by the car */
-    if(!r.dc){learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;if(v<100)learnt=learnLeft(c,v,mins)||learnt;}
+    var g=borneGrid(c);
+    if(!r.dc){
+      if(g>=0.3&&v>c.plugPct)learnt=learnEff(c,((v-c.plugPct)/100*BATT)/g,3)||learnt;
+      else learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;
+      if(v<100)learnt=learnLeft(c,v,mins)||learnt;
+    }
     c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
     if(learnt)flashLearn();
   });
@@ -1608,7 +1618,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=21,APP_D='2026-12-25T10:37';
+  var APP_V=22,APP_D='2026-12-25T11:12';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1649,7 +1659,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function borneLoad(quiet){
     if(isOffline())return;
     borneFetch({cache:'no-store'}).then(function(j){
-      if(j&&j.ok&&j.state){$('borneCard').hidden=false;borneShown=true;borneRender(j.state);applyBorneMode(true);if(!borneBusy){$('borneMsg').hidden=true;}}
+      if(j&&j.ok&&j.state){$('borneCard').hidden=false;borneShown=true;borneRender(j.state);applyBorneMode(true);if(S.charge&&S.charge.active)renderCharge();if(!borneBusy){$('borneMsg').hidden=true;}}
       else if(!borneShown){$('borneCard').hidden=true;}
     }).catch(function(){if(!borneShown)$('borneCard').hidden=true;});
   }
@@ -2481,7 +2491,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var c=S.charge,at=Number(r.at)>0&&Number(r.at)<=Date.now()+6e5&&Number(r.at)>=c.plugAt?Number(r.at):Date.now();
     if(c.active){
       if(pw>0&&pw<40&&Math.abs(pw-c.power)>=0.05){c.power=pw;c.eff=0;c.effHi=0;}
-      if(pct>0){var lp=learnProgress(c,c.startPct,pct,(at-c.startAt)/36e5),ll=pct<100&&mins>0&&learnLeft(c,pct,mins);if(lp||ll)got.push('vitesse affinée');
+      if(pct>0){var g=borneGrid(c),lp=(g>=0.3&&pct>c.plugPct)?learnEff(c,((pct-c.plugPct)/100*BATT)/g,3):learnProgress(c,c.startPct,pct,(at-c.startAt)/36e5),ll=pct<100&&mins>0&&learnLeft(c,pct,mins);if(lp||ll)got.push('vitesse affinée');
         c.startPct=pct;c.startAt=at;c.plugPct=Math.min(c.plugPct,pct);}
       else if(pw>0){var n=chargeNow();c.startPct=Math.max(FLOOR,n.pct);c.startAt=Date.now();}
       if(kwh>0){c.kwhSeen=Math.round(kwh*10)/10;got.push(nf1.format(c.kwhSeen)+' kWh chargés');}
