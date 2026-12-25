@@ -1634,7 +1634,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=29,APP_D='2026-12-25T21:29';
+  var APP_V=30,APP_D='2026-12-25T21:33';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1662,11 +1662,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     var ws=st.work_state,sw=st.switch===true,live=sw||ws==='charger_charging'||ws==='charging'||(Number(st.power_total)>0);
     var lab=$('borneState');lab.textContent=borneLabel(ws,sw);lab.className='borne-state'+(live?' live':'');
     borneSessKwh=(Number(st.charge_energy_once)||0)/100;$('borneOnce').textContent=nf1.format(borneSessKwh);
-    var _fwd=(Number(st.forward_energy_total)||0)/100,_now=Date.now();
+    var _se=borneSessKwh,_now=Date.now(),_ptot=Number(st.power_total)||0;
     if(!live){borneLivePower=0;borneLastT=0;}
-    else if(!borneLastT||_fwd<borneLastFwd){borneLastFwd=_fwd;borneLastT=_now;}
-    else{var _dh=(_now-borneLastT)/36e5;if(_dh>0.008){var _p=(_fwd-borneLastFwd)/_dh;if(_p>=0&&_p<60)borneLivePower=_p;}if(_dh>0.05){borneLastFwd=_fwd;borneLastT=_now;}}
-    $('bornePower').textContent=live?(borneLivePower>0.1?nf1.format(borneLivePower):'\u2026'):'—';
+    else if(!borneLastT||_se<borneLastFwd){borneLastFwd=_se;borneLastT=_now;}
+    else{var _dh=(_now-borneLastT)/36e5,_p=(_se-borneLastFwd)/_dh;if(_dh>0.003&&_p>=0&&_p<60)borneLivePower=_p;if(_dh>0.025){borneLastFwd=_se;borneLastT=_now;}}
+    $('bornePower').textContent=live?(borneLivePower>0.1?nf1.format(borneLivePower):(_ptot>0?nf1.format(_ptot):'\u2026')):'—';
     $('borneTotal').textContent=nf1.format((Number(st.forward_energy_total)||0)/100);
     $('borneTemp').textContent=st.temp_current!=null?nf0.format(Number(st.temp_current)):'—';
     borneOn=sw;
