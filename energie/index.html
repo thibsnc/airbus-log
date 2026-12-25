@@ -1326,7 +1326,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       else learnt=learnProgress(c,c.startPct,v,(now-c.startAt)/36e5)||learnt;
       if(mins>0&&v<100){var pw=borneLivePower||livePowerNow()||c.power;if(pw>0.3){c.effTime=((100-v)/100*BATT)/(pw*(mins/60));learnt=true;}else learnt=learnLeft(c,v,mins)||learnt;}
     }
-    c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();
+    c.startPct=v;c.startAt=now;c.plugPct=Math.min(c.plugPct,v);$('chFixBox').hidden=true;saveCharge();renderCharge();
     if(learnt)flashLearn();
   });
   function flashLearn(){var n=learnCount(),msg='Vitesse de charge affinée ('+n+' relevé'+(n>1?'s':'')+')';$('chPhotoMsg').textContent=msg;setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},6000);}
@@ -1639,7 +1639,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=33,APP_D='2026-12-25T22:24';
+  var APP_V=34,APP_D='2026-12-25T22:30';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
