@@ -1308,7 +1308,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=startFromInput();
     S.charge.plugPct=S.charge.startPct;S.charge.plugAt=S.charge.startAt;S.charge.kwhSeen=0;S.charge.eff=0;S.charge.effHi=0;S.charge.borneStart=0;S.charge.effTime=0;
     var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
-    chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
+    chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();openFixBox();
   });
   $('chFix').addEventListener('click',function(){
     var box=$('chFixBox'),open=box.hidden;box.hidden=!open;
@@ -1332,7 +1332,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   function flashLearn(){var n=learnCount(),msg='Vitesse de charge affinée ('+n+' relevé'+(n>1?'s':'')+')';$('chPhotoMsg').textContent=msg;setTimeout(function(){if($('chPhotoMsg').textContent===msg)$('chPhotoMsg').textContent='';},6000);}
   var ending=false;
   function endCharge(auto){
-    if(ending||!S.charge.active)return;ending=true;
+    if(ending||!S.charge.active)return;ending=true;if(auto)borneAutoEndAt=Date.now();
     var n=chargeNow(),seen=S.charge.kwhSeen||0;
     var realK=0;if(borneShown&&borneSessKwh>0){realK=borneSessKwh-(S.charge.borneStart||0);if(realK<0)realK=borneSessKwh;}
     var kRaw=realK>0?realK:chargeKwh(n),kwh=Math.round(kRaw*10)/10,price=homePrice(),cost=Math.round(kRaw*price),id=newId(),msg='';
@@ -1639,7 +1639,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=35,APP_D='2026-12-25T22:37';
+  var APP_V=36,APP_D='2026-12-26T09:50';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
@@ -1655,7 +1655,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
 
   /* ---------- Borne maison (chargeur AFEEV via Tuya) : état en direct + démarrer/arrêter + ampérage.
      Parle au relais Netlify /api/tuya, qui garde la clé Tuya côté serveur. Visible seulement si le relais répond. ---------- */
-  var TUYA_API='https://aci-log.netlify.app/api/tuya',borneOn=false,borneBusy=false,borneShown=false,borneAmp=0,borneSessKwh=0,LS_BSEEN='energie-borne-seen',LS_BATT='energie-batt',borneLivePower=0,borneLastFwd=0,borneLastT=0,borneStopCount=0;
+  var TUYA_API='https://aci-log.netlify.app/api/tuya',borneOn=false,borneBusy=false,borneShown=false,borneAmp=0,borneSessKwh=0,LS_BSEEN='energie-borne-seen',LS_BATT='energie-batt',borneLivePower=0,borneLastFwd=0,borneLastT=0,borneStopCount=0,borneAutoEndAt=0;
   function borneLabel(ws,sw){
     var m={charger_free:'Libre',charger_charging:'En charge',charging:'En charge',charger_end:'Charge terminée',
       charger_insert:'Branchée',charger_wait:'En attente',charger_pause:'En pause',charger_fault:'Défaut',fault:'Défaut'};
@@ -1703,7 +1703,10 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
         var charging=sw||ws==='charger_charging'||ws==='charging'||pw>0,off=(j.online===false);
         if(off){borneConnSet(false,'off');applyBorneMode(false);}
         else{borneConnSet(true);borneRender(st);applyBorneMode(true);if(S.charge&&S.charge.active)renderCharge();}
-        if(S.charge&&S.charge.active&&(off||!charging)){if(++borneStopCount>=2){borneStopCount=0;endCharge(true);}}else borneStopCount=0;}
+        var active=S.charge&&S.charge.active,realCharge=!off&&((borneLivePower>0.3)||pw>0||ws==='charging'||ws==='charger_charging');
+        if(!active&&realCharge&&(Date.now()-borneAutoEndAt>120000)){startSuiviFromBorne();borneStopCount=0;}
+        else if(active&&(off||!realCharge)){if(++borneStopCount>=2){borneStopCount=0;endCharge(true);}}
+        else borneStopCount=0;}
       else if(known){borneConnSet(false,'net');applyBorneMode(false);borneStopCount=0;borneMsg('Diag · réponse '+((j&&j._http)||'?')+' '+((j&&j.error)||'vide'),true);}
       else $('borneCard').hidden=true;
     }).catch(function(err){borneStopCount=0;if(known){borneConnSet(false,'net');applyBorneMode(false);borneMsg('Diag · échec '+((err&&err.message)||err),true);}else $('borneCard').hidden=true;});
@@ -1720,7 +1723,13 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     .then(function(){borneBusy=false;btn.disabled=false;document.querySelectorAll('#borneAmps button').forEach(function(b){b.disabled=false;});if(done)done(ok);});
   }
   function ampPower(){return borneAmp>0?Math.round(borneAmp*0.23*10)/10:0;}
-  function syncBornePower(){if(!borneShown)return;if(S.charge&&S.charge.active&&borneLivePower>0.3)return;var pw=ampPower();if(pw>0&&Math.abs((S.charge.power||0)-pw)>0.05){S.charge.power=pw;saveCharge();if(!$('viewCh').hidden)renderCharge();}}
+  function syncBornePower(){if(!borneShown)return;if(S.charge&&S.charge.active&&borneLivePower>0.3)return;var pw=(borneLivePower>0.3?Math.round(borneLivePower*10)/10:ampPower());if(pw>0&&Math.abs((S.charge.power||0)-pw)>0.05){S.charge.power=pw;saveCharge();if(!$('viewCh').hidden)renderCharge();}}
+  function openFixBox(){
+    if(!(S.charge&&S.charge.active))return;
+    var box=$('chFixBox');if(!box.hidden)return;box.hidden=false;
+    var n=chargeNow(),v=Math.max(FLOOR,Math.floor(n.pct)),lm=Math.round(n.left*60);
+    $('chFixPct').value=v;$('chFixOut').textContent=v+' %';$('chFixH').value='';$('chFixM').value='';$('chFixH').placeholder=String(Math.floor(lm/60));$('chFixM').placeholder=pad(lm%60);
+  }
   function startSuiviFromBorne(){
     var sp=Number($('chPct').value);
     S.charge.active=true;S.charge.startPct=isFinite(sp)?Math.max(FLOOR,sp):FLOOR;S.charge.startAt=Date.now();
@@ -1728,7 +1737,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     S.charge.power=ampPower()||S.charge.power||3.6;
     S.charge.borneStart=borneSessKwh;S.charge.effTime=0;
     var od=parseNum($('chOdo').value);S.charge.odo=od>0&&od<2e6?Math.round(od):0;$('chOdo').value='';
-    chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();
+    chStartTouched=false;$('chPhotoMsg').textContent='';saveCharge();openFixBox();
   }
   function applyBorneMode(on){
     $('viewCh').classList.toggle('has-borne',on);
