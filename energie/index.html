@@ -459,6 +459,16 @@ h2{font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform
 .ctext b{font-size:16px;font-weight:600}
 .ctext span{font-size:13px;color:var(--muted)}
 .tile.wide{grid-column:1 / -1}
+.kmtop{display:flex;justify-content:space-between;gap:12px;margin-top:6px}.kmtop .r{text-align:right}
+.kmbig{font-family:var(--display);font-weight:600;font-size:28px;line-height:1.2;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kmbig.avg{color:var(--elec)}.kmbig small{font-size:13px;color:var(--muted);font-weight:500;margin-left:4px}
+.kmbars{position:relative;display:flex;gap:16px;justify-content:space-around;margin-top:14px}.kmbars[hidden],.kmnote[hidden]{display:none}
+.kmb{flex:1 1 0;max-width:56px;min-width:0;text-align:center;font-size:12px;color:var(--muted)}
+.kmb .h{height:100px;display:flex;align-items:flex-end}
+.kmb .h i{position:relative;width:100%;min-height:20px;border-radius:7px;background:#33414F;color:#E9EEF3;font-style:normal;font-weight:600;font-size:12px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;box-sizing:border-box;white-space:nowrap}
+.kmb.now{color:#fff}.kmb.now .h i{background:linear-gradient(0deg,#22D3EE,#4ADE80);color:#04060A}
+.kmline{position:absolute;left:0;right:0;border-top:1.5px dashed var(--elec);pointer-events:none}
+.kmnote{font-size:12px;color:var(--muted);margin:8px 0 0}
 .full-tag{color:var(--ink)}
 .hint{font-size:13px;color:var(--muted);margin:-4px 0 0}
 .err{color:#FF9A9C;font-size:14px;margin:0}
@@ -600,11 +610,11 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
       </div>
       <div class="tile wide" style="--c:#C9D3DD">
         <div class="tile-head">
-          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M12 19h4.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H12"/></svg>Km par plein</span>
-          <span class="share" id="kmCount"></span>
+          <span class="lab eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M12 19h4.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H12"/></svg>Km par mois</span>
         </div>
-        <div class="amt" id="kmAvg">—</div>
-        <div class="det" id="kmDet"></div>
+        <div class="kmtop"><div><div class="kmbig" id="kmCur">—</div><div class="det" id="kmCurSub"></div></div><div class="r"><div class="kmbig avg" id="kmAvg">—</div><div class="det">Moyenne par mois</div></div></div>
+        <div class="kmbars" id="kmBars" role="img" hidden></div>
+        <p class="kmnote" id="kmNote" hidden></p>
       </div>
     </div>
     <p class="meta" id="meta"></p>
@@ -1033,32 +1043,55 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
     }
   }
 
-  /* Km per tank, full-to-full: distance between two "plein complet" odometer readings; energy and cost are everything added after the first full up to and including the next one */
-  function kmStats(n){
-    var keys={},y=NOW_Y,m=NOW_M,i;
-    for(i=0;i<n;i++){keys[y+'-'+pad(m+1)]=true;m--;if(m<0){m=11;y--;}}
-    var all=S.entries.slice().sort(function(a,b){return a.date.localeCompare(b.date)||(a.km||0)-(b.km||0)||a.createdAt.localeCompare(b.createdAt);});
-    var idx=[];all.forEach(function(e,k){if(e.full&&e.km>0)idx.push(k);});
-    var dist=0,L=0,kwh=0,cost=0,count=0;
-    for(i=1;i<idx.length;i++){
-      var a=all[idx[i-1]],b=all[idx[i]],d=b.km-a.km;
-      if(!(d>0)||!keys[b.date.slice(0,7)])continue;
-      for(var k=idx[i-1]+1;k<=idx[i];k++){var e=all[k];if(e.type==='fuel')L+=e.qty;else kwh+=e.qty;cost+=e.total;}
-      dist+=d;count++;
-    }
-    return {count:count,avg:count?dist/count:0,l100:dist?L/dist*100:0,k100:dist?kwh/dist*100:0,xpfkm:dist?cost/dist:0};
+  /* Km per month, from every odometer reading (fill-ups and home charges). Between two readings the km are spread evenly,
+     so a month starts and ends at midnight even without a reading that day. */
+  function odoReadings(){
+    var a=[],i,j;
+    S.entries.forEach(function(e){if(!(e.km>0))return;
+      var c=e.createdAt?new Date(e.createdAt):null,t=c&&!isNaN(c)&&c.getFullYear()+'-'+pad(c.getMonth()+1)+'-'+pad(c.getDate())===e.date?c.getTime():new Date(e.date+'T12:00:00').getTime();
+      if(!isNaN(t)&&t<=Date.now()+864e5)a.push({t:Math.min(t,Date.now()),km:e.km});});
+    S.hist.forEach(function(h){if(h.odo>0&&h.plugAt>0)a.push({t:h.plugAt,km:h.odo});});
+    a.sort(function(x,y){return x.t-y.t||x.km-y.km;});
+    /* an odometer never goes down: keep the longest rising series, which drops a mistyped value */
+    var best=-1;
+    for(i=0;i<a.length;i++){a[i].n=1;a[i].p=-1;for(j=0;j<i;j++)if(a[j].km<=a[i].km&&a[j].n+1>a[i].n){a[i].n=a[j].n+1;a[i].p=j;}if(best<0||a[i].n>=a[best].n)best=i;}
+    var out=[];for(i=best;i>=0;i=a[i].p)out.unshift(a[i]);return out;
   }
-
-  function renderKm(){
-    var k=kmStats(S.win);
-    if(!k.count){
-      $('kmAvg').textContent='—';$('kmCount').textContent='';
-      $('kmDet').textContent='';
-      return;
+  function odoAt(o,t){
+    if(t<=o[0].t)return o[0].km;
+    for(var i=1;i<o.length;i++)if(t<=o[i].t){var a=o[i-1],b=o[i];return b.t>a.t?a.km+(b.km-a.km)*(t-a.t)/(b.t-a.t):b.km;}
+    return o[o.length-1].km;
+  }
+  /* back finished months + the current one; a finished month only partly covered by readings (at least 7 days) is scaled to a full month */
+  function kmMonths(back){
+    var o=odoReadings(),d=new Date(),y=d.getFullYear(),m=d.getMonth(),past=[],cur={m:m,km:null,at:0},DAY=864e5;
+    if(o.length){
+      var first=o[0].t,last=o[o.length-1].t,ms=new Date(y,m,1).getTime();
+      if(last>=ms&&o.length>1){cur.km=Math.max(0,odoAt(o,last)-odoAt(o,ms));cur.at=last;}
+      for(var k=back;k>=1;k--){
+        var a=new Date(y,m-k,1),b=new Date(y,m-k+1,1),f=Math.max(first,a.getTime()),t=Math.min(last,b.getTime()),cov=(t-f)/DAY,len=(b-a)/DAY;
+        if(cov<7)continue;
+        past.push({m:a.getMonth(),km:(odoAt(o,t)-odoAt(o,f))*len/cov,est:cov<len-2});
+      }
     }
-    $('kmAvg').innerHTML=esc(nf0.format(Math.round(k.avg)))+'<small>km</small>';
-    $('kmCount').textContent='sur '+k.count+' plein'+(k.count>1?'s':'');
-    $('kmDet').textContent=nf1.format(k.l100)+' L/100 km · '+nf1.format(k.k100)+' kWh/100 km · '+nf1.format(k.xpfkm)+' XPF/km';
+    var sum=0;past.forEach(function(p){sum+=p.km;});
+    return {past:past,cur:cur,avg:past.length?sum/past.length:null,n:o.length};
+  }
+  function renderKm(){
+    var k=kmMonths(4),c=k.cur,big=function(v){return v==null?'—':esc(nf0.format(Math.round(v)))+'<small>km</small>';},cap=function(t){return t.charAt(0).toUpperCase()+t.slice(1);};
+    var SH=['Janv.','Févr.','Mars','Avr.','Mai','Juin','Juil.','Août','Sept.','Oct.','Nov.','Déc.'];
+    $('kmCur').innerHTML=big(c.km);$('kmAvg').innerHTML=big(k.avg);
+    var cd=c.at?new Date(c.at):null;
+    $('kmCurSub').textContent=cap(MONTHS[c.m])+(cd&&cd.getDate()!==new Date().getDate()?' · au '+cd.getDate():'');
+    var bars=k.past.concat(c.km!=null?[{m:c.m,km:c.km,now:true}]:[]),mx=0;bars.forEach(function(b){mx=Math.max(mx,b.km);});
+    var box=$('kmBars');box.hidden=!bars.length||!(mx>0);
+    if(!box.hidden){
+      box.innerHTML=bars.map(function(b){return '<div class="kmb'+(b.now?' now':'')+'"><div class="h"><i style="height:'+(b.km/mx*100).toFixed(1)+'%">'+(b.est?'≈':'')+esc(nf0.format(Math.round(b.km)))+'</i></div>'+SH[b.m]+'</div>';}).join('')
+        +(k.avg?'<span class="kmline" style="top:'+(100-k.avg/mx*100).toFixed(1)+'px"></span>':'');
+      box.setAttribute('aria-label',bars.map(function(b){return MONTHS[b.m]+' '+nf0.format(Math.round(b.km))+' km';}).join(', '));
+    }
+    var note=k.n<2?'Note ton kilométrage à chaque plein ou charge pour voir tes km par mois.':c.km==null?'Pas de kilométrage noté en '+MONTHS[c.m]+'. Ajoute-le à ton prochain plein ou à ta prochaine charge.':k.past.some(function(p){return p.est;})?'≈ mois incomplet, ramené à un mois entier':'';
+    $('kmNote').textContent=note;$('kmNote').hidden=!note;
   }
 
   /* ---------- Charge: live estimate of the battery while plugged in (Shark 6: 29.58 kWh LFP, 7 kW AC max) ---------- */
@@ -1673,7 +1706,7 @@ body{background:#04060A;background-image:radial-gradient(70% 38% at 88% -6%,rgba
   }
 
   /* ---------- Version (scripts/energie_bump.py); the installed app checks version.json and offers the update ---------- */
-  var APP_V=38,APP_D='2026-12-26T19:07';
+  var APP_V=39,APP_D='2026-12-27T08:39';
   function verDate(d){var x=new Date(d.slice(0,10)+'T12:00:00');return isNaN(x)?'':x.toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
   function renderVer(){
     var line=$('verLine'),upd=$('verUpd'),base='Version 1.'+APP_V+' · '+verDate(APP_D);
